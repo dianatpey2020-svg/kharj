@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import * as C from './core.js';
 import * as V from './vault.js';
 import { saveFile, xlsx } from './files.js';
+import { CatIcon } from './icons.jsx';
+import { Plus, House, List as ListIcon, PieChart, Ellipsis, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 
 const { fa, faY } = C;
 const Money = ({ v }) => <span className="num">{v < 0 ? '−' : ''}{fa(Math.abs(v))}</span>;
@@ -47,7 +49,7 @@ function TxForm({ st, initial, onSave, onDelete, onClose }) {
     <Field label="مبلغ (تومان)"><AmountInput value={t.amt} onChange={amt => up({ amt })} autoFocus className="big" /></Field>
     <Field label="شرح (مثلاً: اسنپ تا دفتر)"><input value={t.note} maxLength="120" onChange={e => note(e.target.value)} /></Field>
     {t.type !== 'trf' && <div className="chips">{(t.type === 'inc' ? C.INC : C.EXP).map(([id,n]) =>
-      <button type="button" key={id} className={t.cat === id ? 'on' : ''} aria-pressed={t.cat === id} onClick={() => { touched.current = true; up({ cat: id }); }}>{n}</button>)}</div>}
+      <button type="button" key={id} className={t.cat === id ? 'on' : ''} aria-pressed={t.cat === id} onClick={() => { touched.current = true; up({ cat: id }); }}><CatIcon id={id} /><span>{n}</span></button>)}</div>}
     <Field label="تاریخ"><DateInput value={t.d} onChange={d => up({ d })} /></Field>
     <Field label={t.type === 'trf' ? 'از حساب' : 'حساب'}>{accSel('acc')}</Field>
     {t.type === 'trf' ? <Field label="به حساب">{accSel('toAcc')}</Field>
@@ -103,6 +105,31 @@ function BudgetRow({ name, s }) {
   </div>;
 }
 
+/* ---------- کارت خلاصه ---------- */
+function Hero({ title, inc, exp, balance, days, forecast }) {
+  const i = C.sum(inc), e = C.sum(exp), net = i - e;
+  const tone = !i && !e ? 'idle' : net >= 0 ? 'good' : 'bad';
+  const label = { idle:'هنوز تراکنشی ثبت نشده', good:'✓ مازاد (درآمد بیشتر از هزینه)', bad:'⚠ کسری (هزینه بیشتر از درآمد)' }[tone];
+  const Side = ({ name, Icon, total, list }) => <div className="side">
+    <span className="side-title"><Icon size={16} aria-hidden="true" />{name}</span>
+    <strong><Money v={total} /></strong>
+    <small>{fa(list.length)} تراکنش</small>
+    <ul>{C.byCat(list).slice(0, 3).map(([id,v]) => <li key={id}><span>{C.catName(id)}</span><Money v={v} /></li>)}</ul>
+  </div>;
+  return <section className={'hero ' + tone}>
+    <span className="badge">{label}</span>
+    <small>تراز {title} (تومان)</small>
+    <strong className="net"><span className="num">{net > 0 ? '+' : net < 0 ? '−' : ''}{fa(Math.abs(net))}</span></strong>
+    {i > 0 && <><div className="meter"><i style={{ width: `${Math.min(100, e / i * 100)}%` }} /></div><small>{fa(e / i * 100)}٪ از درآمد خرج شده است</small></>}
+    <div className="sides"><Side name="کل درآمد" Icon={ArrowDownLeft} total={i} list={inc} /><Side name="کل هزینه" Icon={ArrowUpRight} total={e} list={exp} /></div>
+    <dl>
+      {e > 0 && days > 0 && <div><dt>میانگین هزینه‌ی روزانه</dt><dd><Money v={e / days} /></dd></div>}
+      <div><dt>موجودی همه‌ی حساب‌ها</dt><dd><Money v={balance} /></dd></div>
+      {forecast && <div><dt>پیش‌بینی تقریبی آخر {forecast.month}</dt><dd><Money v={forecast.v} /></dd></div>}
+    </dl>
+  </section>;
+}
+
 /* ---------- خانه ---------- */
 function Home({ st, go }) {
   const now = C.jal(C.today());
@@ -133,18 +160,13 @@ function Home({ st, go }) {
   const prevM = C.addMonths(start.jy, start.jm, -1);
   const prev = C.sum(C.between(st.tx, C.range(prevM.jy, prevM.jm)).filter(t => t.type === 'exp' && (scope === 'all' || t.scope === scope)));
   return <>
-    <div className="hero"><small>موجودی همه‌ی حساب‌ها (تومان)</small><strong><Money v={C.balance(st, null, C.today())} /></strong>
-      {st.tx.length > 0 && now.jd >= 7 && <small>پیش‌بینی تقریبی مانده‌ی آخر {C.MONTHS[now.jm-1]}: <Money v={endBalance} /></small>}</div>
-    {due.length > 0 && <button className="card alert" onClick={() => go('more')}>⏰ {fa(due.length)} سررسید تا ۷ روز آینده یا عقب‌افتاده: {due.map(d => d.title).join('، ')}</button>}
-    {alerts.length > 0 && <div className="card">{alerts.map(([k,s]) => <BudgetRow key={k} name={k === '_all' ? 'بودجه‌ی کل' : C.catName(k)} s={s} />)}</div>}
     <Seg value={mode} onChange={v => { setMode(v); setOff(0); }} options={[['m','ماهانه'],['s','فصلی'],['y','سالانه']]} />
     <div className="pager"><button onClick={() => setOff(off - 1)}>قبلی</button><h2>{title}</h2><button onClick={() => setOff(off + 1)}>بعدی</button></div>
     <Seg value={scope} onChange={setScope} options={[['all','همه'],['h','خانوار'],['p','شخصی']]} />
-    <div className="tiles">
-      <div><small>درآمد</small><Money v={C.sum(inc)} /></div>
-      <div><small>هزینه</small><Money v={C.sum(exp)} /></div>
-      <div><small>خالص</small><Money v={C.sum(inc) - C.sum(exp)} /></div>
-    </div>
+    <Hero title={title} inc={inc} exp={exp} balance={C.balance(st, null, C.today())} days={points.length}
+      forecast={st.tx.length > 0 && now.jd >= 7 ? { month: C.MONTHS[now.jm-1], v: endBalance } : null} />
+    {due.length > 0 && <button className="card alert" onClick={() => go('more')}>⏰ {fa(due.length)} سررسید تا ۷ روز آینده یا عقب‌افتاده: {due.map(d => d.title).join('، ')}</button>}
+    {alerts.length > 0 && <div className="card">{alerts.map(([k,s]) => <BudgetRow key={k} name={k === '_all' ? 'بودجه‌ی کل' : C.catName(k)} s={s} />)}</div>}
     {mode === 'm' && prev > 0 && st.inflation > 0 && <p className="card">تغییر واقعی هزینه نسبت به ماه قبل (با تورم ماهانه {st.inflation.toLocaleString('fa-IR')}٪): <span className="num">{fa(Math.abs((C.sum(exp) / (prev * (1 + st.inflation / 100)) - 1) * 100))}٪ {C.sum(exp) > prev * (1 + st.inflation / 100) ? 'افزایش' : 'کاهش'}</span></p>}
     <section className="card"><h3>هزینه به تفکیک دسته</h3><Bars rows={C.byCat(exp)} total={C.sum(exp)} /></section>
     {inc.length > 0 && <section className="card"><h3>درآمد به تفکیک منبع</h3><Bars rows={C.byCat(inc)} total={C.sum(inc)} /></section>}
@@ -166,7 +188,7 @@ function List({ st, edit }) {
     {Object.entries(days).map(([d, l]) => <section className="card" key={d}>
       <h3><span>{C.jText(d)}</span><small>هزینه‌ی روز: <Money v={C.sum(st.tx.filter(t => t.d === d && t.type === 'exp'))} /></small></h3>
       {l.map(t => <button className="item" key={t.id} onClick={() => edit(t)}>
-        <span><strong>{t.type === 'trf' ? 'انتقال بین حساب‌ها' : C.catName(t.cat)}</strong><small>{t.note}</small></span>
+        <CatIcon id={t.type === 'trf' ? 'trf' : t.cat} /><span><strong>{t.type === 'trf' ? 'انتقال بین حساب‌ها' : C.catName(t.cat)}</strong><small>{t.note}</small></span>
         <span className={'amt ' + t.type}>{{ exp:'−', inc:'+', trf:'⇄' }[t.type]} <Money v={t.amt} /></span></button>)}
     </section>)}
     {list.length > limit && <button className="secondary" onClick={() => setLimit(limit + 100)}>نمایش بیشتر</button>}
@@ -357,9 +379,10 @@ function App() {
       {tab === 'budget' && <Budgets {...props} />}
       {tab === 'more' && <><Dues {...props} /><Accounts {...props} /><Goals {...props} /><Data {...props} k={k} lock={lock} say={say} changePin={() => setPinChange(true)} /></>}
     </main>
-    <nav>{[['home','خانه'],['list','تراکنش‌ها'],['add','＋'],['budget','بودجه'],['more','بیشتر']].map(([id,l]) =>
-      <button key={id} aria-label={id === 'add' ? 'ثبت جدید' : l} className={id === 'add' ? 'add' : tab === id ? 'on' : ''}
-        onClick={() => { if (id === 'add') setForm('new'); else { setTab(id); scrollTo(0, 0); } }}>{l}</button>)}</nav>
+    <nav>{[['home','خانه',House],['list','تراکنش‌ها',ListIcon],['add','ثبت جدید',Plus],['budget','بودجه',PieChart],['more','بیشتر',Ellipsis]].map(([id,l,Icon]) =>
+      id === 'add'
+        ? <div className="add-slot" key={id}><button className="add" aria-label={l} onClick={() => setForm('new')}><Icon size={32} strokeWidth={2.6} aria-hidden="true" /></button></div>
+        : <button key={id} className={tab === id ? 'on' : ''} onClick={() => { setTab(id); scrollTo(0, 0); }}><Icon size={22} aria-hidden="true" /><span>{l}</span></button>)}</nav>
     {form && <TxForm st={st} initial={form === 'new' ? null : form} onSave={save} onClose={() => setForm(null)}
       onDelete={t => { update(s => ({ ...s, tx: s.tx.filter(x => x.id !== t.id) })); setForm(null); }} />}
     {toast && <div className="toast" role="status" onClick={() => setToast('')}>{toast}</div>}
