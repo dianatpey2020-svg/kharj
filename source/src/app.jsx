@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as C from './core.js';
 import * as V from './vault.js';
+import * as B from './bio.js';
+import { ScanFace } from 'lucide-react';
+const VERSION = '۱٫۴';
 import { saveFile, shareFiles } from './files.js';
 import { xlsx } from './xlsx.js';
 import { monthlyPdf } from './report.js';
@@ -336,8 +339,38 @@ function Report({ st, update, say }) {
   </section>;
 }
 
+/* ---------- Face ID ---------- */
+function BioCard({ k, bio, setBio, say }) {
+  const [can, setCan] = useState(null); const [pending, setPending] = useState(null); const [err, setErr] = useState('');
+  useEffect(() => { B.supported().then(setCan); }, []);
+  const fail = e => setErr(e.message === 'unsupported' ? 'این نسخه‌ی iOS از این روش پشتیبانی نمی‌کند. iOS را به‌روز کنید.' : 'انجام نشد. دوباره تلاش کنید و مطمئن شوید iCloud Keychain روشن است.');
+  const done = rec => { setBio(rec); setPending(null); say('ورود با Face ID فعال شد'); };
+  const start = async () => { setErr(''); try { const r = await B.enable(k); r.bio ? done(r.bio) : setPending(r.pending); } catch (e) { fail(e); } };
+  const finish = async () => { setErr(''); try { done(await B.confirmEnable(k, pending)); } catch (e) { fail(e); } };
+  return <section className="card"><h3>ورود با Face ID</h3>
+    {bio ? <><p className="hint">✓ فعال است. رمز همچنان به‌عنوان راه جایگزین کار می‌کند.</p>
+      <button className="secondary" onClick={() => V.wipeBio().then(() => { setBio(null); say('Face ID غیرفعال شد'); })}>غیرفعال‌کردن</button></>
+    : can === false ? <p className="hint">Face ID در این مرورگر در دسترس نیست.</p>
+    : <button className="primary" onClick={pending ? finish : start}>{pending ? 'تأیید نهایی با Face ID' : 'فعال‌کردن Face ID'}</button>}
+    {err && <p role="alert" className="late">{err}</p>}
+    <p className="hint">نسخه‌ی برنامه: {VERSION}</p>
+  </section>;
+}
+function BioUnlock({ bio, vault, auto, onOpen }) {
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const go = async quiet => {
+    setBusy(true); setErr('');
+    try { onOpen(await B.unlock(bio, vault)); return; }
+    catch { if (!quiet) setErr('ورود با Face ID انجام نشد. دوباره بزنید یا رمز را وارد کنید.'); }
+    setBusy(false);
+  };
+  useEffect(() => { if (auto.current) { auto.current = false; go(true); } }, []);
+  return <><button type="button" className="faceid" disabled={busy} onClick={() => go(false)}><ScanFace size={44} aria-hidden="true" /><span>ورود با Face ID</span></button>
+    {err && <p role="alert" className="late">{err}</p>}<p className="hint or">یا با رمز</p></>;
+}
+
 /* ---------- قفل ---------- */
-function PinForm({ title, confirmIt, action, busyText, children }) {
+function PinForm({ title, confirmIt, action, busyText, children, top }) {
   const [a, setA] = useState(''); const [b, setB] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const submit = async e => {
     e.preventDefault(); const pin = C.toEn(a);
@@ -346,7 +379,7 @@ function PinForm({ title, confirmIt, action, busyText, children }) {
     setBusy(true); setErr('');
     const msg = await action(pin); if (msg) { setErr(msg); setBusy(false); setA(''); }
   };
-  return <form className="lock" onSubmit={submit}><h1>{title}</h1>
+  return <form className="lock" onSubmit={submit}><h1>{title}</h1>{top}
     <input type="password" placeholder="رمز" aria-label="رمز" value={a} onChange={e => setA(e.target.value)} autoComplete="off" />
     {confirmIt && <input type="password" placeholder="تکرار رمز" aria-label="تکرار رمز" value={b} onChange={e => setB(e.target.value)} autoComplete="off" />}
     <button className="primary" disabled={busy || !a}>{busy ? busyText : 'تأیید'}</button>
@@ -360,6 +393,8 @@ function App() {
   const [session, setSession] = useState(null); // { k, st }
   const [tab, setTab] = useState('home'); const [form, setForm] = useState(null);
   const [toast, setToast] = useState(''); const [pinChange, setPinChange] = useState(false);
+  const [bio, setBio] = useState(null), autoBio = useRef(true);
+  useEffect(() => { V.readBio().then(b => setBio(b || null)).catch(() => {}); }, []);
   const ref = useRef(null), queue = useRef(Promise.resolve()), hiddenAt = useRef(0);
   ref.current = session;
   useEffect(() => { V.readVault().then(v => setVault(v || null)).catch(() => setVault('error')); navigator.storage?.persist?.(); }, []);
@@ -372,13 +407,18 @@ function App() {
     document.addEventListener('visibilitychange', h); return () => document.removeEventListener('visibilitychange', h);
   }, []);
   const say = setToast;
+  useEffect(() => {
+    // نسخه‌ی تازه: اگر قفل است خودکار بارگذاری شود، وگرنه اطلاع بده
+    const h = () => ref.current ? setToast('نسخه‌ی جدید دریافت شد؛ اپ را ببندید و دوباره باز کنید') : location.reload();
+    window.addEventListener('app-updated', h); return () => window.removeEventListener('app-updated', h);
+  }, []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 6000); return () => clearTimeout(t); }, [toast]);
   const persist = (k, st) => { queue.current = queue.current.then(async () => V.writeVault(await V.seal(k, st))).catch(() => alert('ذخیره نشد! فضای گوشی را بررسی و پشتیبان بگیرید.')); };
   const update = fn => {
     const cur = ref.current; if (!cur) return;
     const st = fn(cur.st); ref.current = { k: cur.k, st }; setSession(ref.current); persist(cur.k, st);
   };
-  const lock = () => { setSession(null); setForm(null); queue.current.then(V.readVault).then(setVault); };
+  const lock = () => { autoBio.current = false; setSession(null); setForm(null); queue.current.then(V.readVault).then(setVault); };
 
   if (!skip) return <div className="lock"><h1>نصب روی آیفون</h1>
     <ol><li>این صفحه را در Safari باز کنید.</li><li>دکمه‌ی اشتراک‌گذاری (Share) را بزنید.</li><li>گزینه‌ی Add to Home Screen را انتخاب کنید.</li><li>اگر گزینه‌ی Open as Web App دیدید، روشن باشد.</li><li>اپ را از آیکون صفحه‌ی اصلی باز کنید و آنجا رمز بسازید.</li></ol>
@@ -390,6 +430,7 @@ function App() {
     action={async pin => { const k = await V.newKey(pin), st = C.emptyState(); const v = await V.seal(k, st); await V.writeVault(v); setVault(v); setSession({ k, st }); }}>
     <p className="hint">اگر رمز را فراموش کنید، داده‌ها قابل بازیابی نیست. عبارت ترکیبی حرف و عدد امن‌تر از ۶ رقم است.</p></PinForm>;
   if (!session) return <PinForm key="unlock" title="خرج‌ودخل" busyText="در حال بازکردن…"
+    top={bio && <BioUnlock bio={bio} vault={vault} auto={autoBio} onOpen={({ k, data }) => { localStorage.removeItem('fails'); autoBio.current = true; setSession({ k, st: { ...C.emptyState(), ...data } }); }} />}
     action={async pin => {
       const wait = +localStorage.getItem('waitUntil') - Date.now();
       if (wait > 0) return `${fa(Math.ceil(wait / 1000))} ثانیه صبر کنید.`;
@@ -398,9 +439,9 @@ function App() {
         if (n >= 5) localStorage.setItem('waitUntil', Date.now() + Math.min(900, 30 * 2 ** (n - 5)) * 1000);
         return 'رمز درست نیست.'; }
     }}>
-    <button type="button" className="link" onClick={() => { if (prompt('همه‌ی داده‌ها برای همیشه پاک می‌شود. برای تأیید بنویسید: حذف') === 'حذف') V.wipeVault().then(() => setVault(null)); }}>رمز را فراموش کرده‌ام</button></PinForm>;
+    <button type="button" className="link" onClick={() => { if (prompt('همه‌ی داده‌ها برای همیشه پاک می‌شود. برای تأیید بنویسید: حذف') === 'حذف') V.wipeVault().then(V.wipeBio).then(() => { setBio(null); setVault(null); }); }}>رمز را فراموش کرده‌ام</button></PinForm>;
   if (pinChange) return <PinForm key="chg" title="رمز جدید" confirmIt busyText="در حال تغییر…"
-    action={async pin => { const k = await V.newKey(pin); await queue.current; const st = ref.current.st; await V.writeVault(await V.seal(k, st)); setSession({ k, st }); setPinChange(false); say('رمز تغییر کرد. پشتیبان تازه بگیرید.'); }}>
+    action={async pin => { const k = await V.newKey(pin); await queue.current; const st = ref.current.st; await V.writeVault(await V.seal(k, st)); await V.wipeBio(); setBio(null); setSession({ k, st }); setPinChange(false); say('رمز تغییر کرد. Face ID را دوباره فعال و پشتیبان تازه بگیرید.'); }}>
     <button type="button" className="link" onClick={() => setPinChange(false)}>انصراف</button></PinForm>;
 
   const { st, k } = session;
@@ -415,10 +456,10 @@ function App() {
   const props = { st, update };
   return <>
     <main>
-      {tab === 'home' && <Home st={st} go={setTab} />}
+      {tab === 'home' && <>{!bio && <button className="card alert" onClick={() => setTab('more')}>🔓 برای ورود بدون رمز، Face ID را فعال کنید</button>}<Home st={st} go={setTab} /></>}
       {tab === 'list' && <List st={st} edit={setForm} />}
       {tab === 'budget' && <Budgets {...props} />}
-      {tab === 'more' && <><Report st={st} update={update} say={say} /><Dues {...props} /><Accounts {...props} /><Goals {...props} /><Data {...props} k={k} lock={lock} say={say} changePin={() => setPinChange(true)} /></>}
+      {tab === 'more' && <><BioCard k={k} bio={bio} setBio={setBio} say={say} /><Report st={st} update={update} say={say} /><Dues {...props} /><Accounts {...props} /><Goals {...props} /><Data {...props} k={k} lock={lock} say={say} changePin={() => setPinChange(true)} /></>}
     </main>
     <nav>{[['home','خانه',House],['list','تراکنش‌ها',ListIcon],['add','ثبت جدید',Plus],['budget','بودجه',PieChart],['more','بیشتر',Ellipsis]].map(([id,l,Icon]) =>
       id === 'add'
@@ -431,4 +472,8 @@ function App() {
 }
 
 createRoot(document.getElementById('root')).render(<App />);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller;
+  if (had) navigator.serviceWorker.addEventListener('controllerchange', () => window.dispatchEvent(new Event('app-updated')));
+  navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+}
