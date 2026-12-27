@@ -39,8 +39,9 @@ export async function enable(k) {
   return { pending: ref };
 }
 export const confirmEnable = async (k, ref) => store(k, ref, await ask(ref));
-export async function unlock(bio, vault) {
+export async function unlock(bio, vault, step = () => {}) {
   const secret = await ask(bio);
+  step('پاسخ Face ID رسید؛ در حال بازکردن اطلاعات…');
   const both = new Uint8Array(await crypto.subtle.decrypt({ name:'AES-GCM', iv: bio.iv }, await wrapKey(secret), bio.ct));
   const raw = both.slice(16);
   return V.openWith({ salt: both.slice(0,16), raw, key: await V.importKey(raw) }, vault);

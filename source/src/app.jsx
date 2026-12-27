@@ -4,7 +4,7 @@ import * as C from './core.js';
 import * as V from './vault.js';
 import * as B from './bio.js';
 import { ScanFace } from 'lucide-react';
-const VERSION = '۲٫۱';
+const VERSION = '۲٫۲';
 import { Photo } from './photo.jsx';
 import { Compare } from './compare.jsx';
 const CmpGo = ({ go }) => <button className="card cmp-go" onClick={() => { go('cmp'); scrollTo(0, 0); }}>📊 مقایسه‌ی ماه‌ها و سال‌ها</button>;
@@ -359,20 +359,30 @@ function BioCard({ k, bio, setBio, say }) {
   </section>;
 }
 // iOS نمایش Face ID را فقط در پاسخ به لمس کاربر تضمین می‌کند؛ پس خودکار صدا زده نمی‌شود
+// iOS نمایش Face ID را فقط در پاسخ به لمس کاربر تضمین می‌کند؛ پس خودکار صدا زده نمی‌شود
 function BioUnlock({ bio, vault, onOpen }) {
-  const [err, setErr] = useState('');
-  useEffect(() => () => B.cancel(), []);
+  const [err, setErr] = useState(''); const [info, setInfo] = useState('');
+  const run = useRef(0), timer = useRef(null);
+  const stop = () => { run.current++; clearTimeout(timer.current); B.cancel(); };
+  useEffect(() => stop, []);
   const go = async () => {
-    setErr('');
-    try { onOpen(await B.unlock(bio, vault)); }
-    catch (e) {
-      if (e.name === 'AbortError') return;
-      setErr(e.name === 'NotAllowedError' ? 'Face ID تأیید نشد یا پنجره بسته شد. دوباره دکمه را بزنید.'
-        : `ورود با Face ID انجام نشد (${e.message === 'unsupported' ? 'PRF' : e.name}). با رمز وارد شوید.`);
+    stop(); const me = run.current;
+    setErr(''); setInfo('۱) منتظر پاسخ آیفون…');
+    const fail = m => { setInfo(''); setErr(m + ' می‌توانید با رمز وارد شوید.'); };
+    timer.current = setTimeout(() => { stop(); fail('آیفون در ۳۰ ثانیه پاسخی نداد (کد: TIMEOUT).'); }, 30000);
+    let step = 1;
+    try {
+      const out = await B.unlock(bio, vault, t => { step = 2; if (me === run.current) setInfo('۲) ' + t); });
+      if (me !== run.current) return;
+      clearTimeout(timer.current); onOpen(out);
+    } catch (e) {
+      if (me !== run.current) return;
+      clearTimeout(timer.current);
+      fail(`ورود با Face ID انجام نشد (کد: ${step}-${e.message === 'unsupported' ? 'NO-PRF' : e.name}).`);
     }
   };
   return <><button type="button" className="faceid" onClick={go}><ScanFace size={44} aria-hidden="true" /><span>ورود با Face ID</span></button>
-    {err && <p role="alert" className="late">{err}</p>}<p className="hint or">یا با رمز</p></>;
+    {info && <p role="status" className="hint">{info}</p>}{err && <p role="alert" className="late">{err}</p>}<p className="hint">نسخه‌ی {VERSION}</p><p className="hint or">یا با رمز</p></>;
 }
 
 /* ---------- قفل ---------- */
