@@ -4,7 +4,7 @@ import * as C from './core.js';
 import * as V from './vault.js';
 import * as B from './bio.js';
 import { ScanFace } from 'lucide-react';
-const VERSION = '۱٫۵';
+const VERSION = '۱٫۶';
 import { Compare } from './compare.jsx';
 const CmpGo = ({ go }) => <button className="card cmp-go" onClick={() => { go('cmp'); scrollTo(0, 0); }}>📊 مقایسه‌ی ماه‌ها و سال‌ها</button>;
 import { saveFile, shareFiles } from './files.js';
@@ -103,7 +103,7 @@ function Line({ points }) {
 }
 
 function BudgetRow({ name, s }) {
-  const label = ['✓ در محدوده','▲ از ۷۰٪ گذشت','⚠ نزدیک سقف','⛔ عبور از بودجه'][s.level];
+  const label = ['✓ در محدوده','','⚠ نزدیک سقف','⛔ به سقف رسید'][s.level];
   return <div className={'budget l' + s.level}>
     <div><strong>{name}</strong><span className="tag">{label}</span></div>
     <div className="track"><i style={{ width: `${Math.min(100, s.pct)}%` }} /></div>
@@ -161,7 +161,7 @@ function Home({ st, go }) {
   const f = C.forecast(st);
   const futureInc = C.sum(st.dues.filter(d => d.type === 'inc' && d.next <= C.range(now.jy, now.jm)[1]));
   const endBalance = C.balance(st, null, C.today()) - (f.projected - C.sum(C.between(st.tx, C.range(now.jy, now.jm)).filter(t => t.type === 'exp' && t.d <= C.today()))) + futureInc;
-  const alerts = Object.keys(st.budgets).map(k => [k, C.budgetStatus(st, k)]).filter(([,s]) => s && (s.level || s.runOut));
+  const alerts = Object.keys(st.budgets).map(k => [k, C.budgetStatus(st, k)]).filter(([,s]) => s && !s.level && s.runOut);
   const soon = new Date(); soon.setDate(soon.getDate() + 7);
   const due = st.dues.filter(d => d.next <= C.iso(soon));
   const prevM = C.addMonths(start.jy, start.jm, -1);
@@ -211,7 +211,7 @@ function Budgets({ st, update }) {
     return C.sum(C.between(st.tx, C.range(m.jy, m.jm)).filter(t => t.type === 'exp' && (k === '_all' || t.cat === k))); }).filter(Boolean);
     return vals.length ? Math.round(vals.reduce((a,b) => a + b) / vals.length / 10000) * 10000 : 0; };
   return <>
-    <p className="hint">سقف ماهانه را وارد کنید. برای هر ماه شمسی تکرار می‌شود. هشدار در ۷۰، ۹۰ و ۱۰۰ درصد.</p>
+    <p className="hint">سقف ماهانه را وارد کنید. برای هر ماه شمسی تکرار می‌شود. هشدار در ۸۵ و ۱۰۰ درصد.</p>
     {keys.map(k => { const s = C.budgetStatus(st, k), a = avg(k), name = k === '_all' ? 'بودجه‌ی کل ماه' : C.catName(k);
       return <section className="card" key={k}>
         <Field label={name}><AmountInput value={st.budgets[k]} onChange={v => set(k, v)} placeholder="بدون سقف" /></Field>
@@ -458,7 +458,7 @@ function App() {
   const props = { st, update };
   return <>
     <main>
-      {tab === 'home' && <>{!bio && <button className="card alert" onClick={() => setTab('more')}>🔓 برای ورود بدون رمز، Face ID را فعال کنید</button>}<CmpGo go={setTab} /><Home st={st} go={setTab} /></>}
+      {tab === 'home' && <>{C.alerts(st).map(a => <button key={a.id} role="alert" className={'banner' + (a.over ? ' over' : '')} onClick={() => { setTab(a.id === 'income' ? 'list' : 'budget'); scrollTo(0, 0); }}>{a.over ? '⛔' : '⚠️'} {a.text}</button>)}{!bio && <button className="card alert" onClick={() => setTab('more')}>🔓 برای ورود بدون رمز، Face ID را فعال کنید</button>}<CmpGo go={setTab} /><Home st={st} go={setTab} /></>}
       {tab === 'cmp' && <Compare st={st} back={() => setTab('home')} />}
       {tab === 'list' && <List st={st} edit={setForm} />}
       {tab === 'budget' && <Budgets {...props} />}

@@ -97,11 +97,34 @@ export function forecast(st, catId, now = today()) {
   const pending = sum(st.dues.filter(d => d.type === 'exp' && d.next <= r[1] && (!catId || d.cat === catId)));
   return { spent, rate, pending, days, day: j.jd, projected: spent + rate * (days - j.jd) + pending };
 }
+export const WARN = 85;
+// نوارهای هشدار خانه برای ماه شمسی جاری
+export function alerts(st, now = today()) {
+  const out = [], j = jal(now);
+  const list = between(st.tx, range(j.jy, j.jm));
+  const inc = sum(list.filter(t => t.type === 'inc')), exp = sum(list.filter(t => t.type === 'exp'));
+  if (inc > 0 && exp * 100 >= inc * WARN) {
+    const left = inc - exp;
+    out.push({ id:'income', over: left <= 0, text:
+      left > 0 ? `هزینه‌ها دارد بالا می‌رود: فقط ${fa(Math.ceil(left / inc * 100))}٪ (${fa(left)} تومان) از درآمد این ماه مانده است.`
+      : left === 0 ? 'همه‌ی درآمد این ماه خرج شده است.'
+      : `هزینه‌های این ماه ${fa(-left)} تومان از درآمد بیشتر شده است.` });
+  }
+  for (const key of Object.keys(st.budgets)) {
+    const s = budgetStatus(st, key); if (!s?.level) continue;
+    const name = key === '_all' ? 'بودجه‌ی کل ماه' : `بودجه‌ی «${catName(key)}»`;
+    out.push({ id:key, over: s.spent > s.limit, text:
+      s.spent > s.limit ? `${name} رد شده است: ${fa(s.spent - s.limit)} تومان بیشتر از سقف.`
+      : s.level === 3 ? `${name} کاملاً مصرف شده است.`
+      : `${name} دارد پر می‌شود: ${fa(Math.floor(s.pct))}٪ مصرف شده است.` });
+  }
+  return out.sort((a,b) => b.over - a.over);
+}
 export function budgetStatus(st, key) {
   const limit = st.budgets[key]; if (!limit) return null;
   const f = forecast(st, key === '_all' ? null : key);
   const pct = f.spent / limit * 100;
-  const level = pct >= 100 ? 3 : pct >= 90 ? 2 : pct >= 70 ? 1 : 0;
+  const level = pct >= 100 ? 3 : pct >= WARN ? 2 : 0;
   let runOut = null;
   if (level < 3 && f.projected > limit && f.rate > 0) {
     const d = f.day + Math.ceil((limit - f.spent - f.pending) / f.rate);

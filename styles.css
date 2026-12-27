@@ -115,3 +115,5 @@ nav>button.on{color:var(--c1);font-weight:700}
 .delta{font-size:13px;color:var(--mut);white-space:nowrap}.delta.up{color:var(--crit);font-weight:700}.delta.down{color:#0a7d33;font-weight:700}
 @media(prefers-color-scheme:dark){.delta.down{color:#3fbf6a}}
 .cmp-go{font-weight:700;color:var(--c1)}
+.banner{display:block;width:100%;text-align:right;background:#a84a08;color:#fff;border-radius:14px;padding:12px 14px;margin-bottom:10px;font-weight:700;font-size:15px}
+.banner.over{background:#b02a2a}
