@@ -4,7 +4,7 @@ import * as C from './core.js';
 import * as V from './vault.js';
 import * as B from './bio.js';
 import { ScanFace } from 'lucide-react';
-const VERSION = '۱٫۹';
+const VERSION = '۲٫۰';
 import { Photo } from './photo.jsx';
 import { Compare } from './compare.jsx';
 const CmpGo = ({ go }) => <button className="card cmp-go" onClick={() => { go('cmp'); scrollTo(0, 0); }}>📊 مقایسه‌ی ماه‌ها و سال‌ها</button>;
@@ -178,7 +178,7 @@ function Home({ st, go }) {
     <section className="card"><h3>هزینه به تفکیک دسته</h3><Bars rows={C.byCat(exp)} total={C.sum(exp)} /></section>
     {inc.length > 0 && <section className="card"><h3>درآمد به تفکیک منبع</h3><Bars rows={C.byCat(inc)} total={C.sum(inc)} /></section>}
     {points.length > 1 && <section className="card"><h3>جریان نقدینگی (مانده‌ی روزانه)</h3><Line key={r[0]} points={points} /></section>}
-    <section className="card"><h3>کشفلو: ۱۲ ماه سال {faY(start.jy)}</h3><YearFlow data={history} />
+    <section className="card"><h3>جریان نقدینگی: ۱۲ ماه سال {faY(start.jy)}</h3><YearFlow data={history} />
       <details><summary>نمایش جدول</summary><table><thead><tr><th>ماه</th><th>درآمد</th><th>هزینه</th></tr></thead>
         <tbody>{history.map(h => <tr key={h.label}><td>{h.label}</td><td><Money v={h.inc} /></td><td><Money v={h.exp} /></td></tr>)}</tbody></table></details></section>
   </>;
