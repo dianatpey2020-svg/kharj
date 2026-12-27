@@ -66,13 +66,13 @@ export async function monthlyPdf(st, jy, jm) {
   }
 
   // درآمد و هزینه ۶ ماه
-  heading('مقایسه‌ی درآمد و هزینه‌ی ۶ ماه', 320);
-  const hist = Array.from({ length: 6 }, (_, i) => { const m = C.addMonths(jy, jm, i - 5), l = C.between(st.tx, C.range(m.jy, m.jm)); return [C.MONTHS[m.jm-1], C.sum(l.filter(t => t.type === 'inc')), C.sum(l.filter(t => t.type === 'exp'))]; });
-  const hm = Math.max(1, ...hist.flatMap(h => [h[1], h[2]])), gw = (R - L) / 6;
+  heading(`درآمد و هزینه‌ی ۱۲ ماه سال ${C.faY(jy)}`, 320);
+  const hist = C.MONTHS.map((_, i) => { const m = { jy, jm: i + 1 }, l = C.between(st.tx, C.range(m.jy, m.jm)); return [C.MONTHS[m.jm-1], C.sum(l.filter(t => t.type === 'inc')), C.sum(l.filter(t => t.type === 'exp'))]; });
+  const hm = Math.max(1, ...hist.flatMap(h => [h[1], h[2]])), gw = (R - L) / 12;
   box(R - 20, y, 20, 20, '#2a78d6', 4); text('درآمد', R - 30, y + 18, { size: 20 }); box(R - 140, y, 20, 20, '#eb6834', 4); text('هزینه', R - 150, y + 18, { size: 20 }); y += 34;
   hist.forEach(([n,i1,e1], k) => { const x = R - (k+1) * gw + gw/2;
-    [[i1, '#2a78d6', 2], [e1, '#eb6834', -46]].forEach(([v,c,dx]) => { const h = v / hm * 190; if (v) box(x + dx, y + 200 - h, 44, h, c, 6); });
-    text(n, x, y + 232, { size: 20, align: 'center' }); });
+    [[i1, '#2a78d6', 2], [e1, '#eb6834', -34]].forEach(([v,c,dx]) => { const h = v / hm * 190; if (v) box(x + dx, y + 200 - h, 32, h, c, 5); });
+    text(n, x, y + 232, { size: 17, align: 'center', max: gw - 4 }); });
   g.fillStyle = '#ccc'; g.fillRect(L, y + 201, R - L, 2); y += 250;
 
   const table = (title, heads, widths, rows) => {

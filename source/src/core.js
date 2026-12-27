@@ -18,6 +18,11 @@ export const monthLen = jalaaliMonthLength;
 export const jText = s => { const j = jal(s); return `${fa(j.jd)} ${MONTHS[j.jm-1]} ${faY(j.jy)}`; };
 export const addMonths = (jy, jm, n) => { const t = jy*12 + (jm-1) + n; return { jy: Math.floor(t/12), jm: (t%12)+1 }; };
 export const nextMonthly = (s, day) => { const j = jal(s); const n = addMonths(j.jy, j.jm, 1); return fromJal(n.jy, n.jm, day); };
+export function yearsOf(tx, now = today()) {
+  const cur = jal(now).jy, ys = tx.map(t => jal(t.d).jy);
+  const a = Math.min(cur - 1, ...ys), b = Math.max(cur, ...ys);
+  return Array.from({ length: b - a + 1 }, (_, i) => a + i);
+}
 export const range = (jy, jm, count = 1) => {
   const e = addMonths(jy, jm, count - 1);
   return [fromJal(jy, jm, 1), fromJal(e.jy, e.jm, jalaaliMonthLength(e.jy, e.jm))];

@@ -4,7 +4,7 @@ import * as C from './core.js';
 import * as V from './vault.js';
 import * as B from './bio.js';
 import { ScanFace } from 'lucide-react';
-const VERSION = '۱٫۸';
+const VERSION = '۱٫۹';
 import { Photo } from './photo.jsx';
 import { Compare } from './compare.jsx';
 const CmpGo = ({ go }) => <button className="card cmp-go" onClick={() => { go('cmp'); scrollTo(0, 0); }}>📊 مقایسه‌ی ماه‌ها و سال‌ها</button>;
@@ -75,16 +75,14 @@ function Bars({ rows, total }) {
     <div><span>{C.catName(id)}</span><span><Money v={v} /> <small>({fa(v / total * 100)}٪)</small></span></div>
     <div className="track"><i style={{ width: `${v / max * 100}%` }} /></div></li>)}</ul>;
 }
-function Columns({ data }) {
-  const [sel, setSel] = useState(data.length - 1);
-  const max = Math.max(1, ...data.flatMap(d => [d.inc, d.exp])), d = data[Math.min(sel, data.length - 1)];
+// دوازده ماه سال، فروردین تا اسفند
+function YearFlow({ data }) {
+  const max = Math.max(1, ...data.flatMap(d => [d.inc, d.exp]));
+  const bar = (v, c, name) => <div className="cbar" aria-label={`${name} ${fa(v)} تومان`}><div><i className={c} style={{ width: `${v / max * 100}%` }} /></div><span className="num">{fa(v)}</span></div>;
   return <>
     <div className="legend"><span><b className="c1" />درآمد</span><span><b className="c2" />هزینه</span></div>
-    <div className="cols">{data.map((x,i) => <button key={x.label} className={i === sel ? 'on' : ''} onClick={() => setSel(i)}
-      aria-label={`${x.label}: درآمد ${fa(x.inc)}، هزینه ${fa(x.exp)}`}>
-      <div className="pair"><i className="c1" style={{ height: `${x.inc / max * 100}%` }} /><i className="c2" style={{ height: `${x.exp / max * 100}%` }} /></div>
-      <small>{x.label}</small></button>)}</div>
-    <p className="readout">{d.label}: درآمد <Money v={d.inc} /> · هزینه <Money v={d.exp} /> · خالص <Money v={d.inc - d.exp} /></p>
+    <ul className="clist">{data.map(x => <li key={x.label}><span className="chead"><strong>{x.label}</strong>{(x.inc > 0 || x.exp > 0) && <small>خالص <Money v={x.inc - x.exp} /></small>}</span>
+      {bar(x.inc, 'c1', 'درآمد')}{bar(x.exp, 'c2', 'هزینه')}</li>)}</ul>
   </>;
 }
 function Line({ points }) {
@@ -151,8 +149,8 @@ function Home({ st, go }) {
   const [scope, setScope] = useState('all');
   const all = C.between(st.tx, r).filter(t => scope === 'all' || t.scope === scope);
   const exp = all.filter(t => t.type === 'exp'), inc = all.filter(t => t.type === 'inc');
-  const history = Array.from({ length: 6 }, (_, i) => {
-    const m = C.addMonths(start.jy, start.jm + step - 1, i - 5);
+  const history = C.MONTHS.map((_, i) => {
+    const m = { jy: start.jy, jm: i + 1 };
     const l = C.between(st.tx, C.range(m.jy, m.jm)).filter(t => scope === 'all' || t.scope === scope);
     return { label: C.MONTHS[m.jm-1], inc: C.sum(l.filter(t => t.type === 'inc')), exp: C.sum(l.filter(t => t.type === 'exp')) };
   });
@@ -180,7 +178,7 @@ function Home({ st, go }) {
     <section className="card"><h3>هزینه به تفکیک دسته</h3><Bars rows={C.byCat(exp)} total={C.sum(exp)} /></section>
     {inc.length > 0 && <section className="card"><h3>درآمد به تفکیک منبع</h3><Bars rows={C.byCat(inc)} total={C.sum(inc)} /></section>}
     {points.length > 1 && <section className="card"><h3>جریان نقدینگی (مانده‌ی روزانه)</h3><Line key={r[0]} points={points} /></section>}
-    <section className="card"><h3>کشفلو: درآمد و هزینه‌ی ۶ ماه</h3><Columns data={history} />
+    <section className="card"><h3>کشفلو: ۱۲ ماه سال {faY(start.jy)}</h3><YearFlow data={history} />
       <details><summary>نمایش جدول</summary><table><thead><tr><th>ماه</th><th>درآمد</th><th>هزینه</th></tr></thead>
         <tbody>{history.map(h => <tr key={h.label}><td>{h.label}</td><td><Money v={h.inc} /></td><td><Money v={h.exp} /></td></tr>)}</tbody></table></details></section>
   </>;
@@ -314,7 +312,8 @@ function dueReport(st) {
 }
 function Report({ st, update, say }) {
   const n = C.jal(C.today());
-  const months = Array.from({ length: 13 }, (_, i) => C.addMonths(n.jy, n.jm, -i));
+  const years = C.yearsOf(st.tx).reverse();
+  const months = years.flatMap(jy => C.MONTHS.map((_, i) => ({ jy, jm: i + 1 })));
   const [pick, setPick] = useState(() => monthKey(dueReport(st) || n));
   const [files, setFiles] = useState(null); const [busy, setBusy] = useState(false);
   const m = months.find(x => monthKey(x) === pick);
@@ -335,7 +334,7 @@ function Report({ st, update, say }) {
     say('گزارش تحویل شد');
   };
   return <section className="card"><h3>گزارش ماهانه برای ایمیل</h3>
-    <Field label="ماه"><select value={pick} onChange={e => setPick(+e.target.value)}>{months.map(x => <option key={monthKey(x)} value={monthKey(x)}>{C.MONTHS[x.jm-1]} {faY(x.jy)}</option>)}</select></Field>
+    <Field label="ماه"><select value={pick} onChange={e => setPick(+e.target.value)}>{years.map(y => <optgroup key={y} label={'سال ' + faY(y)}>{months.filter(x => x.jy === y).map(x => <option key={monthKey(x)} value={monthKey(x)}>{C.MONTHS[x.jm-1]} {faY(x.jy)}</option>)}</optgroup>)}</select></Field>
     {!files ? <button className="primary" disabled={busy} onClick={make}>{busy ? 'در حال ساخت…' : 'ساخت گزارش (PDF + Excel)'}</button>
       : <button className="primary" onClick={send}>ارسال با ایمیل</button>}
     <p className="hint">در پنجره‌ی اشتراک‌گذاری، Mail را انتخاب کنید و نشانی خود را بنویسید. این دو فایل رمز ندارند.</p>

@@ -23,10 +23,7 @@ const Legend = ({ la, lb }) => <div className="legend"><span><b className="c2" /
 export function Compare({ st, back }) {
   const exp = st.tx.filter(t => t.type === 'exp');
   const j = C.jal(C.today()), nowM = j.jy * 12 + j.jm - 1;
-  const firstM = Math.min(nowM - 12, ...exp.map(keyOf));
-  const lastM = Math.max(nowM, ...exp.map(keyOf));
-  const months = Array.from({ length: lastM - firstM + 1 }, (_, i) => lastM - i);
-  const years = [...new Set(months.map(k => Math.floor(k / 12)))];
+  const years = C.yearsOf(exp).reverse();
   const [mode, setMode] = useState('month');
   const [cat, setCat] = useState('');
   const [m, setM] = useState([nowM - 1, nowM]);
@@ -59,7 +56,8 @@ export function Compare({ st, back }) {
 
   const pick = i => <select aria-label={i ? 'دوره‌ی دوم' : 'دوره‌ی اول'} value={[pa, pb][i]}
     onChange={e => set(i ? [pa, +e.target.value] : [+e.target.value, pb])}>
-    {(isM ? months : years).map(k => <option key={k} value={k}>{label(k)}</option>)}</select>;
+    {isM ? years.map(v => <optgroup key={v} label={'سال ' + faY(v)}>{C.MONTHS.map((_, n) => <option key={n} value={v * 12 + n}>{label(v * 12 + n)}</option>)}</optgroup>)
+      : years.map(k => <option key={k} value={k}>{label(k)}</option>)}</select>;
 
   return <>
     <div className="pager"><h2>مقایسه‌ی هزینه‌ها</h2><button onClick={back}>بازگشت</button></div>

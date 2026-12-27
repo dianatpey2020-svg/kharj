@@ -53,17 +53,19 @@ export function xlsx(st) {
   const scope = t => t.scope === 'h' ? 'خانوار' : 'شخصی';
   const exp = sorted.filter(t => t.type === 'exp'), inc = sorted.filter(t => t.type === 'inc');
   const month = t => { const j = C.jal(t.d); return `${C.faY(j.jy)} - ${C.MONTHS[j.jm-1]}`; };
-  const months = [...new Set(sorted.map(month))];
+  // برای هر سالِ دارای داده، هر دوازده ماه
+  const ys = [...new Set((sorted.length ? sorted.map(t => t.d) : [C.today()]).map(d => C.jal(d).jy))];
+  const months = ys.flatMap(y => C.MONTHS.map(m => `${C.faY(y)} - ${m}`));
   const inM = (l, m) => C.sum(l.filter(t => month(t) === m));
   const part = (title, list) => ({ name: title, title, head:['ردیف','تاریخ','ماه','دسته','شرح','مبلغ (تومان)','حساب','بخش'],
     widths:[7,18,18,24,34,18,16,10], total:[5],
     rows: list.map((t,i) => [i+1, C.jText(t.d), month(t), C.catName(t.cat), t.note, t.amt, acc(t.acc), scope(t)]) });
   const catSheet = (name, list, cats) => {
     const all = C.sum(list);
-    return { name, title: name, head:['دسته', ...months.slice(-12), 'جمع کل','سهم'],
-      widths:[26, ...months.slice(-12).map(() => 18), 18, 9],
-      total: months.slice(-12).map((_,i) => i+1).concat(months.slice(-12).length + 1),
-      rows: cats.map(([id,n]) => { const l = list.filter(t => t.cat === id); return [n, ...months.slice(-12).map(m => inM(l, m)), C.sum(l), { pct: all ? C.sum(l) / all : 0 }]; })
+    return { name, title: name, head:['دسته', ...months, 'جمع کل','سهم'],
+      widths:[26, ...months.map(() => 18), 18, 9],
+      total: months.map((_,i) => i+1).concat(months.length + 1),
+      rows: cats.map(([id,n]) => { const l = list.filter(t => t.cat === id); return [n, ...months.map(m => inM(l, m)), C.sum(l), { pct: all ? C.sum(l) / all : 0 }]; })
         .filter(r => r[r.length-2]).sort((a,b) => b[b.length-2] - a[a.length-2]) };
   };
   const now = C.jal(C.today());
