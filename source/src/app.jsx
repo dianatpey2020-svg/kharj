@@ -4,7 +4,9 @@ import * as C from './core.js';
 import * as V from './vault.js';
 import * as B from './bio.js';
 import { ScanFace } from 'lucide-react';
-const VERSION = '۱٫۴';
+const VERSION = '۱٫۵';
+import { Compare } from './compare.jsx';
+const CmpGo = ({ go }) => <button className="card cmp-go" onClick={() => { go('cmp'); scrollTo(0, 0); }}>📊 مقایسه‌ی ماه‌ها و سال‌ها</button>;
 import { saveFile, shareFiles } from './files.js';
 import { xlsx } from './xlsx.js';
 import { monthlyPdf } from './report.js';
@@ -456,10 +458,11 @@ function App() {
   const props = { st, update };
   return <>
     <main>
-      {tab === 'home' && <>{!bio && <button className="card alert" onClick={() => setTab('more')}>🔓 برای ورود بدون رمز، Face ID را فعال کنید</button>}<Home st={st} go={setTab} /></>}
+      {tab === 'home' && <>{!bio && <button className="card alert" onClick={() => setTab('more')}>🔓 برای ورود بدون رمز، Face ID را فعال کنید</button>}<CmpGo go={setTab} /><Home st={st} go={setTab} /></>}
+      {tab === 'cmp' && <Compare st={st} back={() => setTab('home')} />}
       {tab === 'list' && <List st={st} edit={setForm} />}
       {tab === 'budget' && <Budgets {...props} />}
-      {tab === 'more' && <><BioCard k={k} bio={bio} setBio={setBio} say={say} /><Report st={st} update={update} say={say} /><Dues {...props} /><Accounts {...props} /><Goals {...props} /><Data {...props} k={k} lock={lock} say={say} changePin={() => setPinChange(true)} /></>}
+      {tab === 'more' && <><CmpGo go={setTab} /><BioCard k={k} bio={bio} setBio={setBio} say={say} /><Report st={st} update={update} say={say} /><Dues {...props} /><Accounts {...props} /><Goals {...props} /><Data {...props} k={k} lock={lock} say={say} changePin={() => setPinChange(true)} /></>}
     </main>
     <nav>{[['home','خانه',House],['list','تراکنش‌ها',ListIcon],['add','ثبت جدید',Plus],['budget','بودجه',PieChart],['more','بیشتر',Ellipsis]].map(([id,l,Icon]) =>
       id === 'add'
