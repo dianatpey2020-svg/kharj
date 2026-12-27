@@ -1,0 +1,370 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import * as C from './core.js';
+import * as V from './vault.js';
+import { saveFile, xlsx } from './files.js';
+
+const { fa, faY } = C;
+const Money = ({ v }) => <span className="num">{v < 0 ? '−' : ''}{fa(Math.abs(v))}</span>;
+
+function AmountInput({ value, onChange, ...p }) {
+  return <input inputMode="numeric" value={value ? fa(value) : ''} placeholder="۰"
+    onChange={e => onChange(Math.min(C.parseAmt(e.target.value), 1e13))} {...p} />;
+}
+function DateInput({ value, onChange }) {
+  const j = C.jal(value), now = C.jal(C.today()).jy;
+  const set = (y,m,d) => onChange(C.fromJal(y,m,d));
+  const years = [...new Set([j.jy, ...Array.from({ length: 8 }, (_, i) => now - 4 + i)])].sort();
+  return <div className="row3">
+    <select aria-label="روز" value={j.jd} onChange={e => set(j.jy, j.jm, +e.target.value)}>
+      {Array.from({ length: C.monthLen(j.jy, j.jm) }, (_, i) => <option key={i} value={i+1}>{fa(i+1)}</option>)}</select>
+    <select aria-label="ماه" value={j.jm} onChange={e => set(j.jy, +e.target.value, j.jd)}>
+      {C.MONTHS.map((m,i) => <option key={m} value={i+1}>{m}</option>)}</select>
+    <select aria-label="سال" value={j.jy} onChange={e => set(+e.target.value, j.jm, j.jd)}>
+      {years.map(y => <option key={y} value={y}>{faY(y)}</option>)}</select>
+  </div>;
+}
+const Field = ({ label, children }) => <label className="field"><span>{label}</span>{children}</label>;
+const Seg = ({ value, onChange, options }) => <div className="seg">{options.map(([v,l]) =>
+  <button type="button" key={v} className={value === v ? 'on' : ''} aria-pressed={value === v} onClick={() => onChange(v)}>{l}</button>)}</div>;
+
+function Sheet({ title, onClose, children }) {
+  return <div className="overlay"><div className="sheet" role="dialog" aria-label={title}>
+    <header><h2>{title}</h2><button onClick={onClose}>بستن</button></header>{children}</div></div>;
+}
+
+/* ---------- ثبت تراکنش ---------- */
+function TxForm({ st, initial, onSave, onDelete, onClose }) {
+  const [t, set] = useState(initial || { type:'exp', amt:0, cat:'other', note:'', d:C.today(), acc:st.accounts[0].id, toAcc:st.accounts[1]?.id, scope:'h' });
+  const touched = useRef(!!initial);
+  const up = x => set(o => ({ ...o, ...x }));
+  const note = v => { const s = !touched.current && C.suggest(v, t.type, st.learned); up({ note: v, ...(s ? { cat: s } : {}) }); };
+  const type = v => { touched.current = false; up({ type: v, cat: v === 'inc' ? 'oinc' : 'other' }); };
+  const bad = !t.amt || (t.type === 'trf' && t.acc === t.toAcc);
+  const accSel = (k) => <select value={t[k]} onChange={e => up({ [k]: e.target.value })}>{st.accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>;
+  return <Sheet title={initial ? 'ویرایش' : 'ثبت جدید'} onClose={onClose}>
+    <Seg value={t.type} onChange={type} options={[['exp','هزینه'],['inc','درآمد'],['trf','انتقال بین حساب‌ها']]} />
+    <Field label="مبلغ (تومان)"><AmountInput value={t.amt} onChange={amt => up({ amt })} autoFocus className="big" /></Field>
+    <Field label="شرح (مثلاً: اسنپ تا دفتر)"><input value={t.note} maxLength="120" onChange={e => note(e.target.value)} /></Field>
+    {t.type !== 'trf' && <div className="chips">{(t.type === 'inc' ? C.INC : C.EXP).map(([id,n]) =>
+      <button type="button" key={id} className={t.cat === id ? 'on' : ''} aria-pressed={t.cat === id} onClick={() => { touched.current = true; up({ cat: id }); }}>{n}</button>)}</div>}
+    <Field label="تاریخ"><DateInput value={t.d} onChange={d => up({ d })} /></Field>
+    <Field label={t.type === 'trf' ? 'از حساب' : 'حساب'}>{accSel('acc')}</Field>
+    {t.type === 'trf' ? <Field label="به حساب">{accSel('toAcc')}</Field>
+      : <Seg value={t.scope} onChange={scope => up({ scope })} options={[['h','خانوار'],['p','شخصی']]} />}
+    <button className="primary" disabled={bad} onClick={() => onSave(t)}>ذخیره</button>
+    {initial && <button className="danger" onClick={() => confirm('این تراکنش حذف شود؟') && onDelete(t)}>حذف</button>}
+  </Sheet>;
+}
+
+/* ---------- نمودارها ---------- */
+function Bars({ rows, total }) {
+  const max = Math.max(1, ...rows.map(r => r[1]));
+  if (!rows.length) return <p className="empty">هنوز داده‌ای ثبت نشده است.</p>;
+  return <ul className="hbars">{rows.map(([id,v]) => <li key={id}>
+    <div><span>{C.catName(id)}</span><span><Money v={v} /> <small>({fa(v / total * 100)}٪)</small></span></div>
+    <div className="track"><i style={{ width: `${v / max * 100}%` }} /></div></li>)}</ul>;
+}
+function Columns({ data }) {
+  const [sel, setSel] = useState(data.length - 1);
+  const max = Math.max(1, ...data.flatMap(d => [d.inc, d.exp])), d = data[Math.min(sel, data.length - 1)];
+  return <>
+    <div className="legend"><span><b className="c1" />درآمد</span><span><b className="c2" />هزینه</span></div>
+    <div className="cols">{data.map((x,i) => <button key={x.label} className={i === sel ? 'on' : ''} onClick={() => setSel(i)}
+      aria-label={`${x.label}: درآمد ${fa(x.inc)}، هزینه ${fa(x.exp)}`}>
+      <div className="pair"><i className="c1" style={{ height: `${x.inc / max * 100}%` }} /><i className="c2" style={{ height: `${x.exp / max * 100}%` }} /></div>
+      <small>{x.label}</small></button>)}</div>
+    <p className="readout">{d.label}: درآمد <Money v={d.inc} /> · هزینه <Money v={d.exp} /> · خالص <Money v={d.inc - d.exp} /></p>
+  </>;
+}
+function Line({ points }) {
+  const [sel, setSel] = useState(null);
+  const vals = points.map(p => p.v), min = Math.min(0, ...vals), max = Math.max(1, ...vals), n = points.length;
+  const x = i => 316 - i / Math.max(1, n - 1) * 312, y = v => 8 + (max - v) / (max - min || 1) * 110;
+  const i = sel == null ? n - 1 : Math.min(sel, n - 1);
+  const pick = e => { const r = e.currentTarget.getBoundingClientRect(); setSel(Math.max(0, Math.min(n - 1, Math.round(((r.right - e.clientX) / r.width * 320 - 4) / 312 * (n - 1))))); };
+  return <>
+    <svg viewBox="0 0 320 126" className="line" direction="ltr" onPointerDown={pick} onPointerMove={pick} role="img" aria-label="روند مانده">
+      <path className="zero" d={`M4 ${y(0)}H316`} />
+      <path className="stroke" d={points.map((p,k) => `${k ? 'L' : 'M'}${x(k)} ${y(p.v)}`).join('')} />
+      <path className="cross" d={`M${x(i)} 4V122`} /><circle cx={x(i)} cy={y(points[i].v)} r="5" />
+    </svg>
+    <p className="readout">{C.jText(points[i].d)}: مانده <Money v={points[i].v} /></p>
+  </>;
+}
+
+function BudgetRow({ name, s }) {
+  const label = ['✓ در محدوده','▲ از ۷۰٪ گذشت','⚠ نزدیک سقف','⛔ عبور از بودجه'][s.level];
+  return <div className={'budget l' + s.level}>
+    <div><strong>{name}</strong><span className="tag">{label}</span></div>
+    <div className="track"><i style={{ width: `${Math.min(100, s.pct)}%` }} /></div>
+    <small><Money v={s.spent} /> از <Money v={s.limit} /> ({fa(s.pct)}٪)
+      {s.runOut && <em> · با این روند حدود روز {fa(s.runOut)} ماه تمام می‌شود</em>}</small>
+  </div>;
+}
+
+/* ---------- خانه ---------- */
+function Home({ st, go }) {
+  const now = C.jal(C.today());
+  const [mode, setMode] = useState('m');
+  const [off, setOff] = useState(0);
+  const step = { m:1, s:3, y:12 }[mode];
+  const base = { m: now.jm, s: Math.floor((now.jm - 1) / 3) * 3 + 1, y: 1 }[mode];
+  const start = C.addMonths(now.jy, base, off * step);
+  const r = C.range(start.jy, start.jm, step);
+  const title = mode === 'm' ? `${C.MONTHS[start.jm-1]} ${faY(start.jy)}` : mode === 's' ? `${C.SEASONS[(start.jm-1)/3]} ${faY(start.jy)}` : `سال ${faY(start.jy)}`;
+  const [scope, setScope] = useState('all');
+  const all = C.between(st.tx, r).filter(t => scope === 'all' || t.scope === scope);
+  const exp = all.filter(t => t.type === 'exp'), inc = all.filter(t => t.type === 'inc');
+  const history = Array.from({ length: 6 }, (_, i) => {
+    const m = C.addMonths(start.jy, start.jm + step - 1, i - 5);
+    const l = C.between(st.tx, C.range(m.jy, m.jm)).filter(t => scope === 'all' || t.scope === scope);
+    return { label: C.MONTHS[m.jm-1], inc: C.sum(l.filter(t => t.type === 'inc')), exp: C.sum(l.filter(t => t.type === 'exp')) };
+  });
+  const points = [];
+  const end = r[1] < C.today() ? r[1] : C.today();
+  for (let d = new Date(r[0] + 'T12:00'); C.iso(d) <= end; d.setDate(d.getDate() + 1)) points.push({ d: C.iso(d), v: C.balance(st, null, C.iso(d)) });
+  const f = C.forecast(st);
+  const futureInc = C.sum(st.dues.filter(d => d.type === 'inc' && d.next <= C.range(now.jy, now.jm)[1]));
+  const endBalance = C.balance(st, null, C.today()) - (f.projected - C.sum(C.between(st.tx, C.range(now.jy, now.jm)).filter(t => t.type === 'exp' && t.d <= C.today()))) + futureInc;
+  const alerts = Object.keys(st.budgets).map(k => [k, C.budgetStatus(st, k)]).filter(([,s]) => s && (s.level || s.runOut));
+  const soon = new Date(); soon.setDate(soon.getDate() + 7);
+  const due = st.dues.filter(d => d.next <= C.iso(soon));
+  const prevM = C.addMonths(start.jy, start.jm, -1);
+  const prev = C.sum(C.between(st.tx, C.range(prevM.jy, prevM.jm)).filter(t => t.type === 'exp' && (scope === 'all' || t.scope === scope)));
+  return <>
+    <div className="hero"><small>موجودی همه‌ی حساب‌ها (تومان)</small><strong><Money v={C.balance(st, null, C.today())} /></strong>
+      {st.tx.length > 0 && now.jd >= 7 && <small>پیش‌بینی تقریبی مانده‌ی آخر {C.MONTHS[now.jm-1]}: <Money v={endBalance} /></small>}</div>
+    {due.length > 0 && <button className="card alert" onClick={() => go('more')}>⏰ {fa(due.length)} سررسید تا ۷ روز آینده یا عقب‌افتاده: {due.map(d => d.title).join('، ')}</button>}
+    {alerts.length > 0 && <div className="card">{alerts.map(([k,s]) => <BudgetRow key={k} name={k === '_all' ? 'بودجه‌ی کل' : C.catName(k)} s={s} />)}</div>}
+    <Seg value={mode} onChange={v => { setMode(v); setOff(0); }} options={[['m','ماهانه'],['s','فصلی'],['y','سالانه']]} />
+    <div className="pager"><button onClick={() => setOff(off - 1)}>قبلی</button><h2>{title}</h2><button onClick={() => setOff(off + 1)}>بعدی</button></div>
+    <Seg value={scope} onChange={setScope} options={[['all','همه'],['h','خانوار'],['p','شخصی']]} />
+    <div className="tiles">
+      <div><small>درآمد</small><Money v={C.sum(inc)} /></div>
+      <div><small>هزینه</small><Money v={C.sum(exp)} /></div>
+      <div><small>خالص</small><Money v={C.sum(inc) - C.sum(exp)} /></div>
+    </div>
+    {mode === 'm' && prev > 0 && st.inflation > 0 && <p className="card">تغییر واقعی هزینه نسبت به ماه قبل (با تورم ماهانه {st.inflation.toLocaleString('fa-IR')}٪): <span className="num">{fa(Math.abs((C.sum(exp) / (prev * (1 + st.inflation / 100)) - 1) * 100))}٪ {C.sum(exp) > prev * (1 + st.inflation / 100) ? 'افزایش' : 'کاهش'}</span></p>}
+    <section className="card"><h3>هزینه به تفکیک دسته</h3><Bars rows={C.byCat(exp)} total={C.sum(exp)} /></section>
+    {inc.length > 0 && <section className="card"><h3>درآمد به تفکیک منبع</h3><Bars rows={C.byCat(inc)} total={C.sum(inc)} /></section>}
+    {points.length > 1 && <section className="card"><h3>جریان نقدینگی (مانده‌ی روزانه)</h3><Line key={r[0]} points={points} /></section>}
+    <section className="card"><h3>کشفلو: درآمد و هزینه‌ی ۶ ماه</h3><Columns data={history} />
+      <details><summary>نمایش جدول</summary><table><thead><tr><th>ماه</th><th>درآمد</th><th>هزینه</th></tr></thead>
+        <tbody>{history.map(h => <tr key={h.label}><td>{h.label}</td><td><Money v={h.inc} /></td><td><Money v={h.exp} /></td></tr>)}</tbody></table></details></section>
+  </>;
+}
+
+/* ---------- تراکنش‌ها ---------- */
+function List({ st, edit }) {
+  const [q, setQ] = useState(''); const [limit, setLimit] = useState(100);
+  const list = [...st.tx].filter(t => !q || C.norm(t.note + ' ' + C.catName(t.cat)).includes(C.norm(q))).sort((a,b) => b.d.localeCompare(a.d));
+  const days = {}; for (const t of list.slice(0, limit)) (days[t.d] ||= []).push(t);
+  return <>
+    <input className="search" placeholder="جست‌وجو در شرح یا دسته" value={q} onChange={e => setQ(e.target.value)} />
+    {!list.length && <p className="empty">تراکنشی نیست. با دکمه‌ی ＋ اولین مورد را ثبت کنید.</p>}
+    {Object.entries(days).map(([d, l]) => <section className="card" key={d}>
+      <h3><span>{C.jText(d)}</span><small>هزینه‌ی روز: <Money v={C.sum(st.tx.filter(t => t.d === d && t.type === 'exp'))} /></small></h3>
+      {l.map(t => <button className="item" key={t.id} onClick={() => edit(t)}>
+        <span><strong>{t.type === 'trf' ? 'انتقال بین حساب‌ها' : C.catName(t.cat)}</strong><small>{t.note}</small></span>
+        <span className={'amt ' + t.type}>{{ exp:'−', inc:'+', trf:'⇄' }[t.type]} <Money v={t.amt} /></span></button>)}
+    </section>)}
+    {list.length > limit && <button className="secondary" onClick={() => setLimit(limit + 100)}>نمایش بیشتر</button>}
+  </>;
+}
+
+/* ---------- بودجه ---------- */
+function Budgets({ st, update }) {
+  const keys = ['_all', ...C.EXP.map(c => c[0])];
+  const set = (k,v) => update(s => { const b = { ...s.budgets }; if (v) b[k] = v; else delete b[k]; return { ...s, budgets: b }; });
+  const avg = k => { const n = C.jal(C.today()); const vals = [1,2,3].map(i => { const m = C.addMonths(n.jy, n.jm, -i);
+    return C.sum(C.between(st.tx, C.range(m.jy, m.jm)).filter(t => t.type === 'exp' && (k === '_all' || t.cat === k))); }).filter(Boolean);
+    return vals.length ? Math.round(vals.reduce((a,b) => a + b) / vals.length / 10000) * 10000 : 0; };
+  return <>
+    <p className="hint">سقف ماهانه را وارد کنید. برای هر ماه شمسی تکرار می‌شود. هشدار در ۷۰، ۹۰ و ۱۰۰ درصد.</p>
+    {keys.map(k => { const s = C.budgetStatus(st, k), a = avg(k), name = k === '_all' ? 'بودجه‌ی کل ماه' : C.catName(k);
+      return <section className="card" key={k}>
+        <Field label={name}><AmountInput value={st.budgets[k]} onChange={v => set(k, v)} placeholder="بدون سقف" /></Field>
+        {a > 0 && a !== st.budgets[k] && <button className="link" onClick={() => set(k, a)}>پیشنهاد از میانگین ماه‌های قبل: <Money v={a} /></button>}
+        {s && <BudgetRow name="این ماه" s={s} />}
+      </section>; })}
+  </>;
+}
+
+/* ---------- بیشتر ---------- */
+function Dues({ st, update }) {
+  const blank = { title:'', amt:0, type:'exp', cat:'loan', next:C.today(), monthly:true, count:0 };
+  const [f, setF] = useState(null);
+  const up = x => setF(o => ({ ...o, ...x }));
+  const pay = d => {
+    if (!confirm(`«${d.title}» به مبلغ ${fa(d.amt)} تومان به‌عنوان ${d.type === 'exp' ? 'پرداخت‌شده' : 'دریافت‌شده'} ثبت شود؟`)) return;
+    update(s => {
+      const tx = [...s.tx, { id:C.uid(), type:d.type, amt:d.amt, cat:d.cat, note:d.title, d:C.today(), acc:s.accounts[0].id, scope:'h', due:true }];
+      const done = !d.monthly || d.count === 1;
+      return { ...s, tx, dues: done ? s.dues.filter(x => x.id !== d.id)
+        : s.dues.map(x => x.id === d.id ? { ...x, next: C.nextMonthly(x.next, x.day), count: x.count ? x.count - 1 : 0 } : x) };
+    });
+  };
+  return <section className="card"><h3>سررسیدها (چک، قسط، اجاره)</h3>
+    {[...st.dues].sort((a,b) => a.next.localeCompare(b.next)).map(d => <div className="due" key={d.id}>
+      <div><strong>{d.title}</strong><small className={d.next < C.today() ? 'late' : ''}>{d.next < C.today() ? '⚠ عقب‌افتاده · ' : ''}{C.jText(d.next)} · <Money v={d.amt} />{d.monthly ? (d.count ? ` · ${fa(d.count)} نوبت مانده` : ' · ماهانه') : ''}</small></div>
+      <button onClick={() => pay(d)}>{d.type === 'exp' ? 'پرداخت شد' : 'دریافت شد'}</button>
+      <button className="link" onClick={() => confirm('این سررسید حذف شود؟') && update(s => ({ ...s, dues: s.dues.filter(x => x.id !== d.id) }))}>حذف</button></div>)}
+    {!f ? <button className="secondary" onClick={() => setF(blank)}>افزودن سررسید</button> : <div className="form">
+      <Seg value={f.type} onChange={type => up({ type, cat: type === 'exp' ? 'loan' : 'project' })} options={[['exp','پرداختنی'],['inc','دریافتنی']]} />
+      <Field label="عنوان"><input value={f.title} maxLength="60" onChange={e => up({ title: e.target.value })} /></Field>
+      <Field label="مبلغ (تومان)"><AmountInput value={f.amt} onChange={amt => up({ amt })} /></Field>
+      <Field label="دسته"><select value={f.cat} onChange={e => up({ cat: e.target.value })}>{(f.type === 'exp' ? C.EXP : C.INC).map(([i,n]) => <option key={i} value={i}>{n}</option>)}</select></Field>
+      <Field label="تاریخ اولین سررسید"><DateInput value={f.next} onChange={next => up({ next })} /></Field>
+      <Seg value={f.monthly} onChange={monthly => up({ monthly })} options={[[true,'هر ماه'],[false,'یک‌بار']]} />
+      {f.monthly && <Field label="تعداد نوبت (خالی = نامحدود)"><AmountInput value={f.count} onChange={count => up({ count: Math.min(count, 600) })} /></Field>}
+      <button className="primary" disabled={!f.title || !f.amt} onClick={() => { update(s => ({ ...s, dues: [...s.dues, { ...f, id:C.uid(), day: C.jal(f.next).jd }] })); setF(null); }}>ذخیره</button>
+    </div>}
+  </section>;
+}
+function Goals({ st, update }) {
+  const [name, setName] = useState(''); const [target, setTarget] = useState(0); const [add, setAdd] = useState({});
+  const patch = (id, x) => update(s => ({ ...s, goals: s.goals.map(g => g.id === id ? { ...g, ...x } : g) }));
+  return <section className="card"><h3>هدف‌های پس‌انداز</h3>
+    {st.goals.map(g => <div className="budget l0" key={g.id}><div><strong>{g.name}</strong><button className="link" onClick={() => confirm('هدف حذف شود؟') && update(s => ({ ...s, goals: s.goals.filter(x => x.id !== g.id) }))}>حذف</button></div>
+      <div className="track"><i style={{ width: `${Math.min(100, g.saved / g.target * 100)}%` }} /></div>
+      <small><Money v={g.saved} /> از <Money v={g.target} /> ({fa(g.saved / g.target * 100)}٪)</small>
+      <div className="row2"><AmountInput value={add[g.id]} onChange={v => setAdd({ ...add, [g.id]: v })} aria-label="مبلغ پس‌انداز" />
+        <button disabled={!add[g.id]} onClick={() => { patch(g.id, { saved: g.saved + add[g.id] }); setAdd({ ...add, [g.id]: 0 }); }}>افزودن به هدف</button></div></div>)}
+    <Field label="نام هدف"><input value={name} maxLength="50" onChange={e => setName(e.target.value)} /></Field>
+    <Field label="مبلغ هدف"><AmountInput value={target} onChange={setTarget} /></Field>
+    <button className="secondary" disabled={!name || !target} onClick={() => { update(s => ({ ...s, goals: [...s.goals, { id:C.uid(), name, target, saved:0 }] })); setName(''); setTarget(0); }}>افزودن هدف</button>
+  </section>;
+}
+function Accounts({ st, update }) {
+  const [name, setName] = useState('');
+  return <section className="card"><h3>حساب‌ها</h3>
+    {st.accounts.map(a => <div key={a.id}><Field label={`موجودی اولیه‌ی «${a.name}»`}><AmountInput value={a.open}
+      onChange={open => update(s => ({ ...s, accounts: s.accounts.map(x => x.id === a.id ? { ...x, open } : x) }))} /></Field>
+      <small>موجودی فعلی: <Money v={C.balance(st, a.id, C.today())} /></small></div>)}
+    <Field label="حساب جدید"><input value={name} maxLength="40" onChange={e => setName(e.target.value)} /></Field>
+    <button className="secondary" disabled={!name} onClick={() => { update(s => ({ ...s, accounts: [...s.accounts, { id:C.uid(), name, open:0 }] })); setName(''); }}>افزودن حساب</button>
+  </section>;
+}
+function Data({ st, update, k, lock, say, changePin }) {
+  const last = localStorage.getItem('lastBackup');
+  const backup = async () => {
+    const ok = await saveFile(`kharj-backup-${C.today()}.json`, JSON.stringify(await V.seal(k, st)), 'application/json');
+    if (ok) { localStorage.setItem('lastBackup', C.today()); say('فایل پشتیبان آماده شد'); }
+  };
+  const restore = async e => {
+    const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+    try {
+      const v = JSON.parse(await file.text()); if (v.app !== 'kharj') throw 0;
+      const pin = prompt('رمز همان زمانی که پشتیبان گرفتید:'); if (!pin) return;
+      const { data } = await V.unseal(C.toEn(pin), v);
+      if (!confirm(`داده‌های فعلی با ${fa(data.tx.length)} تراکنش پشتیبان جایگزین شود؟`)) return;
+      update(() => ({ ...C.emptyState(), ...data })); say('بازیابی انجام شد');
+    } catch { alert('بازیابی نشد: فایل یا رمز درست نیست.'); }
+  };
+  return <section className="card"><h3>داده و امنیت</h3>
+    <p className="hint">آخرین پشتیبان: {last ? C.jText(last) : 'هنوز گرفته نشده'}</p>
+    <button className="primary" onClick={backup}>پشتیبان رمزنگاری‌شده</button>
+    <label className="secondary file">بازیابی از پشتیبان<input type="file" accept=".json,application/json" onChange={restore} /></label>
+    <button className="secondary" onClick={() => confirm('فایل Excel رمز ندارد. ادامه می‌دهید؟') && saveFile(`kharj-${C.today()}.xlsx`, xlsx(st), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}>خروجی Excel</button>
+    <Field label="تورم ماهانه (٪) برای مقایسه"><input inputMode="decimal" defaultValue={st.inflation || ''} onChange={e => update(s => ({ ...s, inflation: Math.min(100, parseFloat(C.toEn(e.target.value).replace(/[٫،,]/g,'.')) || 0) }))} /></Field>
+    <button className="secondary" onClick={changePin}>تغییر رمز</button>
+    <button className="secondary" onClick={lock}>قفل‌کردن اپ</button>
+  </section>;
+}
+
+/* ---------- قفل ---------- */
+function PinForm({ title, confirmIt, action, busyText, children }) {
+  const [a, setA] = useState(''); const [b, setB] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const submit = async e => {
+    e.preventDefault(); const pin = C.toEn(a);
+    if (confirmIt && pin.length < 6) return setErr('رمز باید دست‌کم ۶ نویسه باشد.');
+    if (confirmIt && pin !== C.toEn(b)) return setErr('تکرار رمز یکسان نیست.');
+    setBusy(true); setErr('');
+    const msg = await action(pin); if (msg) { setErr(msg); setBusy(false); setA(''); }
+  };
+  return <form className="lock" onSubmit={submit}><h1>{title}</h1>
+    <input type="password" placeholder="رمز" aria-label="رمز" value={a} onChange={e => setA(e.target.value)} autoComplete="off" />
+    {confirmIt && <input type="password" placeholder="تکرار رمز" aria-label="تکرار رمز" value={b} onChange={e => setB(e.target.value)} autoComplete="off" />}
+    <button className="primary" disabled={busy || !a}>{busy ? busyText : 'تأیید'}</button>
+    {err && <p role="alert" className="late">{err}</p>}{children}</form>;
+}
+
+function App() {
+  const standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const [skip, setSkip] = useState(standalone);
+  const [vault, setVault] = useState(undefined);
+  const [session, setSession] = useState(null); // { k, st }
+  const [tab, setTab] = useState('home'); const [form, setForm] = useState(null);
+  const [toast, setToast] = useState(''); const [pinChange, setPinChange] = useState(false);
+  const ref = useRef(null), queue = useRef(Promise.resolve()), hiddenAt = useRef(0);
+  ref.current = session;
+  useEffect(() => { V.readVault().then(v => setVault(v || null)).catch(() => setVault('error')); navigator.storage?.persist?.(); }, []);
+  useEffect(() => {
+    const h = () => {
+      if (document.hidden) { hiddenAt.current = Date.now(); document.body.classList.add('veil'); }
+      else { document.body.classList.remove('veil');
+        if (ref.current && Date.now() - hiddenAt.current > 60000) { setSession(null); setForm(null); setPinChange(false); queue.current.then(V.readVault).then(setVault); } }
+    };
+    document.addEventListener('visibilitychange', h); return () => document.removeEventListener('visibilitychange', h);
+  }, []);
+  const say = setToast;
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 6000); return () => clearTimeout(t); }, [toast]);
+  const persist = (k, st) => { queue.current = queue.current.then(async () => V.writeVault(await V.seal(k, st))).catch(() => alert('ذخیره نشد! فضای گوشی را بررسی و پشتیبان بگیرید.')); };
+  const update = fn => {
+    const cur = ref.current; if (!cur) return;
+    const st = fn(cur.st); ref.current = { k: cur.k, st }; setSession(ref.current); persist(cur.k, st);
+  };
+  const lock = () => { setSession(null); setForm(null); queue.current.then(V.readVault).then(setVault); };
+
+  if (!skip) return <div className="lock"><h1>نصب روی آیفون</h1>
+    <ol><li>این صفحه را در Safari باز کنید.</li><li>دکمه‌ی اشتراک‌گذاری (Share) را بزنید.</li><li>گزینه‌ی Add to Home Screen را انتخاب کنید.</li><li>اگر گزینه‌ی Open as Web App دیدید، روشن باشد.</li><li>اپ را از آیکون صفحه‌ی اصلی باز کنید و آنجا رمز بسازید.</li></ol>
+    <p className="hint">داده‌ی Safari و داده‌ی اپ صفحه‌ی اصلی از هم جداست.</p>
+    <button className="link" onClick={() => setSkip(true)}>فقط آزمایش در مرورگر</button></div>;
+  if (vault === undefined) return null;
+  if (vault === 'error') return <p className="lock">حافظه‌ی مرورگر در دسترس نیست. حالت مرور خصوصی را خاموش کنید.</p>;
+  if (!session && !vault) return <PinForm key="new" title="یک رمز بسازید" confirmIt busyText="در حال ساخت…"
+    action={async pin => { const k = await V.newKey(pin), st = C.emptyState(); const v = await V.seal(k, st); await V.writeVault(v); setVault(v); setSession({ k, st }); }}>
+    <p className="hint">اگر رمز را فراموش کنید، داده‌ها قابل بازیابی نیست. عبارت ترکیبی حرف و عدد امن‌تر از ۶ رقم است.</p></PinForm>;
+  if (!session) return <PinForm key="unlock" title="خرج‌ودخل" busyText="در حال بازکردن…"
+    action={async pin => {
+      const wait = +localStorage.getItem('waitUntil') - Date.now();
+      if (wait > 0) return `${fa(Math.ceil(wait / 1000))} ثانیه صبر کنید.`;
+      try { const { k, data } = await V.unseal(pin, vault); localStorage.removeItem('fails'); setSession({ k, st: { ...C.emptyState(), ...data } }); }
+      catch { const n = +localStorage.getItem('fails') + 1; localStorage.setItem('fails', n);
+        if (n >= 5) localStorage.setItem('waitUntil', Date.now() + Math.min(900, 30 * 2 ** (n - 5)) * 1000);
+        return 'رمز درست نیست.'; }
+    }}>
+    <button type="button" className="link" onClick={() => { if (prompt('همه‌ی داده‌ها برای همیشه پاک می‌شود. برای تأیید بنویسید: حذف') === 'حذف') V.wipeVault().then(() => setVault(null)); }}>رمز را فراموش کرده‌ام</button></PinForm>;
+  if (pinChange) return <PinForm key="chg" title="رمز جدید" confirmIt busyText="در حال تغییر…"
+    action={async pin => { const k = await V.newKey(pin); await queue.current; const st = ref.current.st; await V.writeVault(await V.seal(k, st)); setSession({ k, st }); setPinChange(false); say('رمز تغییر کرد. پشتیبان تازه بگیرید.'); }}>
+    <button type="button" className="link" onClick={() => setPinChange(false)}>انصراف</button></PinForm>;
+
+  const { st, k } = session;
+  const save = t => {
+    const old = st.tx.find(x => x.id === t.id);
+    const rec = { ...t, id: t.id || C.uid(), note: t.note.trim(), cat: t.type === 'trf' ? 'trf' : t.cat };
+    const next = { ...st, tx: old ? st.tx.map(x => x.id === rec.id ? rec : x) : [...st.tx, rec], learned: rec.type === 'trf' || !rec.note ? st.learned : C.learn(st.learned, rec) };
+    update(() => next); setForm(null);
+    const warn = ['_all', rec.cat].map(key => [key, C.budgetStatus(next, key)]).filter(([key, s]) => rec.type === 'exp' && s && s.level > (C.budgetStatus(st, key)?.level || 0));
+    say(warn.length ? warn.map(([key, s]) => `⚠ ${key === '_all' ? 'بودجه‌ی کل' : C.catName(key)}: ${fa(s.pct)}٪ مصرف شد`).join(' — ') : 'ذخیره شد');
+  };
+  const props = { st, update };
+  return <>
+    <main>
+      {tab === 'home' && <Home st={st} go={setTab} />}
+      {tab === 'list' && <List st={st} edit={setForm} />}
+      {tab === 'budget' && <Budgets {...props} />}
+      {tab === 'more' && <><Dues {...props} /><Accounts {...props} /><Goals {...props} /><Data {...props} k={k} lock={lock} say={say} changePin={() => setPinChange(true)} /></>}
+    </main>
+    <nav>{[['home','خانه'],['list','تراکنش‌ها'],['add','＋'],['budget','بودجه'],['more','بیشتر']].map(([id,l]) =>
+      <button key={id} aria-label={id === 'add' ? 'ثبت جدید' : l} className={id === 'add' ? 'add' : tab === id ? 'on' : ''}
+        onClick={() => { if (id === 'add') setForm('new'); else { setTab(id); scrollTo(0, 0); } }}>{l}</button>)}</nav>
+    {form && <TxForm st={st} initial={form === 'new' ? null : form} onSave={save} onClose={() => setForm(null)}
+      onDelete={t => { update(s => ({ ...s, tx: s.tx.filter(x => x.id !== t.id) })); setForm(null); }} />}
+    {toast && <div className="toast" role="status" onClick={() => setToast('')}>{toast}</div>}
+  </>;
+}
+
+createRoot(document.getElementById('root')).render(<App />);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
