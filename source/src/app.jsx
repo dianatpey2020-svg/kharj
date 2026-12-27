@@ -4,7 +4,7 @@ import * as C from './core.js';
 import * as V from './vault.js';
 import * as B from './bio.js';
 import { ScanFace } from 'lucide-react';
-const VERSION = '۱٫۷';
+const VERSION = '۱٫۸';
 import { Photo } from './photo.jsx';
 import { Compare } from './compare.jsx';
 const CmpGo = ({ go }) => <button className="card cmp-go" onClick={() => { go('cmp'); scrollTo(0, 0); }}>📊 مقایسه‌ی ماه‌ها و سال‌ها</button>;
@@ -432,7 +432,7 @@ function App() {
   if (!session && !vault) return <PinForm key="new" title="یک رمز بسازید" confirmIt busyText="در حال ساخت…"
     action={async pin => { const k = await V.newKey(pin), st = C.emptyState(); const v = await V.seal(k, st); await V.writeVault(v); setVault(v); setSession({ k, st }); }}>
     <p className="hint">اگر رمز را فراموش کنید، داده‌ها قابل بازیابی نیست. عبارت ترکیبی حرف و عدد امن‌تر از ۶ رقم است.</p></PinForm>;
-  if (!session) return <PinForm key="unlock" title="خرج‌ودخل" busyText="در حال بازکردن…"
+  if (!session) return <PinForm key="unlock" title="دخل و خرج من" busyText="در حال بازکردن…"
     top={bio && <BioUnlock bio={bio} vault={vault} auto={autoBio} onOpen={({ k, data }) => { localStorage.removeItem('fails'); autoBio.current = true; setSession({ k, st: { ...C.emptyState(), ...data } }); }} />}
     action={async pin => {
       const wait = +localStorage.getItem('waitUntil') - Date.now();

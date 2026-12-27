@@ -2,6 +2,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ImagePlus } from 'lucide-react';
 import * as V from './vault.js';
+import * as C from './core.js';
+
+const DAYS = ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'];
+// تاریخ امروز؛ با گذشتن از نیمه‌شب یا بازگشت به اپ خودکار تازه می‌شود
+function TodayDate() {
+  const [d, setD] = useState(C.today());
+  useEffect(() => {
+    const tick = () => setD(C.today()), t = setInterval(tick, 30000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', tick); };
+  }, []);
+  return <time dateTime={d}>{DAYS[new Date(d + 'T12:00').getDay()]}، {C.jText(d)}</time>;
+}
 
 const MAX = 2048;
 async function shrink(file) {
@@ -28,7 +41,7 @@ export function Photo({ k, say }) {
   return <div className="topbar">
     <button type="button" className="avatar" aria-label={url ? 'دیدن یا تغییر عکس' : 'انتخاب عکس'} onClick={() => url ? setOpen(true) : input.current.click()}>
       {url ? <img src={url} alt="" /> : <ImagePlus size={26} aria-hidden="true" />}</button>
-    <strong>خرج‌ودخل</strong>
+    <div><strong>دخل و خرج من</strong><TodayDate /></div>
     <input ref={input} type="file" accept="image/*" hidden onChange={choose} />
     {open && <div className="overlay"><div className="sheet" role="dialog" aria-label="عکس من">
       <header><h2>عکس من</h2><button onClick={() => setOpen(false)}>بستن</button></header>

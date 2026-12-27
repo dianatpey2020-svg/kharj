@@ -24,8 +24,8 @@ async function store(k, ref, secret) {
 // خروجی: { bio } یا { pending } وقتی تأیید دوم لازم است
 export async function enable(k) {
   const prfSalt = rand(32);
-  const c = await navigator.credentials.create({ publicKey: { challenge: rand(32), rp: { name:'خرج‌ودخل' },
-    user: { id: rand(16), name:'kharj', displayName:'خرج‌ودخل' }, timeout: 60000,
+  const c = await navigator.credentials.create({ publicKey: { challenge: rand(32), rp: { name:'دخل و خرج من' },
+    user: { id: rand(16), name:'kharj', displayName:'دخل و خرج من' }, timeout: 60000,
     pubKeyCredParams: [{ type:'public-key', alg:-7 }, { type:'public-key', alg:-257 }],
     authenticatorSelection: { authenticatorAttachment:'platform', residentKey:'required', userVerification:'required' },
     extensions: { prf: { eval: { first: prfSalt } } } } });
