@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as C from './core.js';
 import * as V from './vault.js';
-import { saveFile, xlsx } from './files.js';
+import { saveFile, shareFiles } from './files.js';
+import { xlsx } from './xlsx.js';
+import { monthlyPdf } from './report.js';
 import { CatIcon } from './icons.jsx';
 import { Plus, House, List as ListIcon, PieChart, Ellipsis, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 
@@ -165,6 +167,7 @@ function Home({ st, go }) {
     <Seg value={scope} onChange={setScope} options={[['all','همه'],['h','خانوار'],['p','شخصی']]} />
     <Hero title={title} inc={inc} exp={exp} balance={C.balance(st, null, C.today())} days={points.length}
       forecast={st.tx.length > 0 && now.jd >= 7 ? { month: C.MONTHS[now.jm-1], v: endBalance } : null} />
+    {dueReport(st) && <button className="card alert" onClick={() => go('more')}>📊 گزارش {C.MONTHS[dueReport(st).jm-1]} آماده‌ی ارسال به ایمیل است</button>}
     {due.length > 0 && <button className="card alert" onClick={() => go('more')}>⏰ {fa(due.length)} سررسید تا ۷ روز آینده یا عقب‌افتاده: {due.map(d => d.title).join('، ')}</button>}
     {alerts.length > 0 && <div className="card">{alerts.map(([k,s]) => <BudgetRow key={k} name={k === '_all' ? 'بودجه‌ی کل' : C.catName(k)} s={s} />)}</div>}
     {mode === 'm' && prev > 0 && st.inflation > 0 && <p className="card">تغییر واقعی هزینه نسبت به ماه قبل (با تورم ماهانه {st.inflation.toLocaleString('fa-IR')}٪): <span className="num">{fa(Math.abs((C.sum(exp) / (prev * (1 + st.inflation / 100)) - 1) * 100))}٪ {C.sum(exp) > prev * (1 + st.inflation / 100) ? 'افزایش' : 'کاهش'}</span></p>}
@@ -288,10 +291,48 @@ function Data({ st, update, k, lock, say, changePin }) {
     <p className="hint">آخرین پشتیبان: {last ? C.jText(last) : 'هنوز گرفته نشده'}</p>
     <button className="primary" onClick={backup}>پشتیبان رمزنگاری‌شده</button>
     <label className="secondary file">بازیابی از پشتیبان<input type="file" accept=".json,application/json" onChange={restore} /></label>
-    <button className="secondary" onClick={() => confirm('فایل Excel رمز ندارد. ادامه می‌دهید؟') && saveFile(`kharj-${C.today()}.xlsx`, xlsx(st), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}>خروجی Excel</button>
+    <button className="secondary" onClick={() => confirm('فایل Excel رمز ندارد. ادامه می‌دهید؟') && saveFile(`kharj-${C.today()}.xlsx`, xlsx(st), XLSX_TYPE)}>خروجی Excel (همه‌ی اطلاعات)</button>
     <Field label="تورم ماهانه (٪) برای مقایسه"><input inputMode="decimal" defaultValue={st.inflation || ''} onChange={e => update(s => ({ ...s, inflation: Math.min(100, parseFloat(C.toEn(e.target.value).replace(/[٫،,]/g,'.')) || 0) }))} /></Field>
     <button className="secondary" onClick={changePin}>تغییر رمز</button>
     <button className="secondary" onClick={lock}>قفل‌کردن اپ</button>
+  </section>;
+}
+
+/* ---------- گزارش ماهانه ---------- */
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const monthKey = m => m.jy * 100 + m.jm;
+// آخرین ماه تمام‌شده‌ای که داده دارد و هنوز گزارشش فرستاده نشده
+function dueReport(st) {
+  const n = C.jal(C.today()), m = C.addMonths(n.jy, n.jm, -1);
+  return (st.reported || 0) < monthKey(m) && C.between(st.tx, C.range(m.jy, m.jm)).length ? m : null;
+}
+function Report({ st, update, say }) {
+  const n = C.jal(C.today());
+  const months = Array.from({ length: 13 }, (_, i) => C.addMonths(n.jy, n.jm, -i));
+  const [pick, setPick] = useState(() => monthKey(dueReport(st) || n));
+  const [files, setFiles] = useState(null); const [busy, setBusy] = useState(false);
+  const m = months.find(x => monthKey(x) === pick);
+  useEffect(() => setFiles(null), [pick, st.tx, st.budgets]);
+  const make = async () => {
+    setBusy(true);
+    try {
+      const tag = `${m.jy}-${String(m.jm).padStart(2,'0')}`;
+      const pdf = await monthlyPdf(st, m.jy, m.jm);
+      const only = { ...st, tx: C.between(st.tx, C.range(m.jy, m.jm)) };
+      setFiles([new File([pdf], `kharj-report-${tag}.pdf`, { type:'application/pdf' }), new File([xlsx({ ...st, tx: only.tx })], `kharj-${tag}.xlsx`, { type: XLSX_TYPE })]);
+    } catch { alert('ساخت گزارش ناموفق بود.'); }
+    setBusy(false);
+  };
+  const send = async () => {
+    if (!await shareFiles(files, `گزارش مالی ${C.MONTHS[m.jm-1]} ${faY(m.jy)}`)) return;
+    if (monthKey(m) < monthKey(n)) update(s => ({ ...s, reported: Math.max(s.reported || 0, monthKey(m)) }));
+    say('گزارش تحویل شد');
+  };
+  return <section className="card"><h3>گزارش ماهانه برای ایمیل</h3>
+    <Field label="ماه"><select value={pick} onChange={e => setPick(+e.target.value)}>{months.map(x => <option key={monthKey(x)} value={monthKey(x)}>{C.MONTHS[x.jm-1]} {faY(x.jy)}</option>)}</select></Field>
+    {!files ? <button className="primary" disabled={busy} onClick={make}>{busy ? 'در حال ساخت…' : 'ساخت گزارش (PDF + Excel)'}</button>
+      : <button className="primary" onClick={send}>ارسال با ایمیل</button>}
+    <p className="hint">در پنجره‌ی اشتراک‌گذاری، Mail را انتخاب کنید و نشانی خود را بنویسید. این دو فایل رمز ندارند.</p>
   </section>;
 }
 
@@ -377,7 +418,7 @@ function App() {
       {tab === 'home' && <Home st={st} go={setTab} />}
       {tab === 'list' && <List st={st} edit={setForm} />}
       {tab === 'budget' && <Budgets {...props} />}
-      {tab === 'more' && <><Dues {...props} /><Accounts {...props} /><Goals {...props} /><Data {...props} k={k} lock={lock} say={say} changePin={() => setPinChange(true)} /></>}
+      {tab === 'more' && <><Report st={st} update={update} say={say} /><Dues {...props} /><Accounts {...props} /><Goals {...props} /><Data {...props} k={k} lock={lock} say={say} changePin={() => setPinChange(true)} /></>}
     </main>
     <nav>{[['home','خانه',House],['list','تراکنش‌ها',ListIcon],['add','ثبت جدید',Plus],['budget','بودجه',PieChart],['more','بیشتر',Ellipsis]].map(([id,l,Icon]) =>
       id === 'add'
