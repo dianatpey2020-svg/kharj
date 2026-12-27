@@ -9,8 +9,12 @@ async function wrapKey(secret) {
   return crypto.subtle.deriveKey({ name:'HKDF', hash:'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode('kharj-bio-v1') },
     base, { name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
 }
+// فقط یک درخواست هم‌زمان؛ درخواست گیرکرده‌ی قبلی لغو می‌شود
+let pending = null;
+export const cancel = () => { pending?.abort(); pending = null; };
 async function ask({ id, prfSalt }) {
-  const a = await navigator.credentials.get({ publicKey: { challenge: rand(32), userVerification:'required', timeout: 60000,
+  cancel(); pending = new AbortController();
+  const a = await navigator.credentials.get({ signal: pending.signal, publicKey: { challenge: rand(32), userVerification:'required', timeout: 60000,
     allowCredentials: [{ type:'public-key', id, transports:['internal'] }], extensions: { prf: { eval: { first: prfSalt } } } } });
   const out = a.getClientExtensionResults().prf?.results?.first;
   if (!out) throw new Error('unsupported');

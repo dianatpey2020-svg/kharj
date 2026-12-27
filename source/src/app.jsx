@@ -4,7 +4,7 @@ import * as C from './core.js';
 import * as V from './vault.js';
 import * as B from './bio.js';
 import { ScanFace } from 'lucide-react';
-const VERSION = '۲٫۰';
+const VERSION = '۲٫۱';
 import { Photo } from './photo.jsx';
 import { Compare } from './compare.jsx';
 const CmpGo = ({ go }) => <button className="card cmp-go" onClick={() => { go('cmp'); scrollTo(0, 0); }}>📊 مقایسه‌ی ماه‌ها و سال‌ها</button>;
@@ -358,16 +358,20 @@ function BioCard({ k, bio, setBio, say }) {
     <p className="hint">نسخه‌ی برنامه: {VERSION}</p>
   </section>;
 }
-function BioUnlock({ bio, vault, auto, onOpen }) {
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const go = async quiet => {
-    setBusy(true); setErr('');
-    try { onOpen(await B.unlock(bio, vault)); return; }
-    catch { if (!quiet) setErr('ورود با Face ID انجام نشد. دوباره بزنید یا رمز را وارد کنید.'); }
-    setBusy(false);
+// iOS نمایش Face ID را فقط در پاسخ به لمس کاربر تضمین می‌کند؛ پس خودکار صدا زده نمی‌شود
+function BioUnlock({ bio, vault, onOpen }) {
+  const [err, setErr] = useState('');
+  useEffect(() => () => B.cancel(), []);
+  const go = async () => {
+    setErr('');
+    try { onOpen(await B.unlock(bio, vault)); }
+    catch (e) {
+      if (e.name === 'AbortError') return;
+      setErr(e.name === 'NotAllowedError' ? 'Face ID تأیید نشد یا پنجره بسته شد. دوباره دکمه را بزنید.'
+        : `ورود با Face ID انجام نشد (${e.message === 'unsupported' ? 'PRF' : e.name}). با رمز وارد شوید.`);
+    }
   };
-  useEffect(() => { if (auto.current) { auto.current = false; go(true); } }, []);
-  return <><button type="button" className="faceid" disabled={busy} onClick={() => go(false)}><ScanFace size={44} aria-hidden="true" /><span>ورود با Face ID</span></button>
+  return <><button type="button" className="faceid" onClick={go}><ScanFace size={44} aria-hidden="true" /><span>ورود با Face ID</span></button>
     {err && <p role="alert" className="late">{err}</p>}<p className="hint or">یا با رمز</p></>;
 }
 
@@ -395,7 +399,7 @@ function App() {
   const [session, setSession] = useState(null); // { k, st }
   const [tab, setTab] = useState('home'); const [form, setForm] = useState(null);
   const [toast, setToast] = useState(''); const [pinChange, setPinChange] = useState(false);
-  const [bio, setBio] = useState(null), autoBio = useRef(true);
+  const [bio, setBio] = useState(null);
   useEffect(() => { V.readBio().then(b => setBio(b || null)).catch(() => {}); }, []);
   const ref = useRef(null), queue = useRef(Promise.resolve()), hiddenAt = useRef(0);
   ref.current = session;
@@ -420,7 +424,7 @@ function App() {
     const cur = ref.current; if (!cur) return;
     const st = fn(cur.st); ref.current = { k: cur.k, st }; setSession(ref.current); persist(cur.k, st);
   };
-  const lock = () => { autoBio.current = false; setSession(null); setForm(null); queue.current.then(V.readVault).then(setVault); };
+  const lock = () => { setSession(null); setForm(null); queue.current.then(V.readVault).then(setVault); };
 
   if (!skip) return <div className="lock"><h1>نصب روی آیفون</h1>
     <ol><li>این صفحه را در Safari باز کنید.</li><li>دکمه‌ی اشتراک‌گذاری (Share) را بزنید.</li><li>گزینه‌ی Add to Home Screen را انتخاب کنید.</li><li>اگر گزینه‌ی Open as Web App دیدید، روشن باشد.</li><li>اپ را از آیکون صفحه‌ی اصلی باز کنید و آنجا رمز بسازید.</li></ol>
@@ -432,7 +436,7 @@ function App() {
     action={async pin => { const k = await V.newKey(pin), st = C.emptyState(); const v = await V.seal(k, st); await V.writeVault(v); setVault(v); setSession({ k, st }); }}>
     <p className="hint">اگر رمز را فراموش کنید، داده‌ها قابل بازیابی نیست. عبارت ترکیبی حرف و عدد امن‌تر از ۶ رقم است.</p></PinForm>;
   if (!session) return <PinForm key="unlock" title="دخل و خرج من" busyText="در حال بازکردن…"
-    top={bio && <BioUnlock bio={bio} vault={vault} auto={autoBio} onOpen={({ k, data }) => { localStorage.removeItem('fails'); autoBio.current = true; setSession({ k, st: { ...C.emptyState(), ...data } }); }} />}
+    top={bio && <BioUnlock bio={bio} vault={vault} onOpen={({ k, data }) => { localStorage.removeItem('fails'); setSession({ k, st: { ...C.emptyState(), ...data } }); }} />}
     action={async pin => {
       const wait = +localStorage.getItem('waitUntil') - Date.now();
       if (wait > 0) return `${fa(Math.ceil(wait / 1000))} ثانیه صبر کنید.`;
