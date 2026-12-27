@@ -38,3 +38,6 @@ export const unseal = async (pin, vault) => openWith(await derive(pin, unb64(vau
 export const readBio = () => run('readonly', s => s.get('bio'));
 export const writeBio = v => run('readwrite', s => s.put(v, 'bio'));
 export const wipeBio = () => run('readwrite', s => s.delete('bio'));
+export const readPhoto = () => run('readonly', s => s.get('photo'));
+export const writePhoto = v => run('readwrite', s => s.put(v, 'photo'));
+export const wipePhoto = () => run('readwrite', s => s.delete('photo'));

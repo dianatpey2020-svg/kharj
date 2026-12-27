@@ -4,7 +4,8 @@ import * as C from './core.js';
 import * as V from './vault.js';
 import * as B from './bio.js';
 import { ScanFace } from 'lucide-react';
-const VERSION = '۱٫۶';
+const VERSION = '۱٫۷';
+import { Photo } from './photo.jsx';
 import { Compare } from './compare.jsx';
 const CmpGo = ({ go }) => <button className="card cmp-go" onClick={() => { go('cmp'); scrollTo(0, 0); }}>📊 مقایسه‌ی ماه‌ها و سال‌ها</button>;
 import { saveFile, shareFiles } from './files.js';
@@ -441,9 +442,9 @@ function App() {
         if (n >= 5) localStorage.setItem('waitUntil', Date.now() + Math.min(900, 30 * 2 ** (n - 5)) * 1000);
         return 'رمز درست نیست.'; }
     }}>
-    <button type="button" className="link" onClick={() => { if (prompt('همه‌ی داده‌ها برای همیشه پاک می‌شود. برای تأیید بنویسید: حذف') === 'حذف') V.wipeVault().then(V.wipeBio).then(() => { setBio(null); setVault(null); }); }}>رمز را فراموش کرده‌ام</button></PinForm>;
+    <button type="button" className="link" onClick={() => { if (prompt('همه‌ی داده‌ها برای همیشه پاک می‌شود. برای تأیید بنویسید: حذف') === 'حذف') V.wipeVault().then(V.wipeBio).then(V.wipePhoto).then(() => { setBio(null); setVault(null); }); }}>رمز را فراموش کرده‌ام</button></PinForm>;
   if (pinChange) return <PinForm key="chg" title="رمز جدید" confirmIt busyText="در حال تغییر…"
-    action={async pin => { const k = await V.newKey(pin); await queue.current; const st = ref.current.st; await V.writeVault(await V.seal(k, st)); await V.wipeBio(); setBio(null); setSession({ k, st }); setPinChange(false); say('رمز تغییر کرد. Face ID را دوباره فعال و پشتیبان تازه بگیرید.'); }}>
+    action={async pin => { const k = await V.newKey(pin); await queue.current; const st = ref.current.st; await V.writeVault(await V.seal(k, st)); const old = await V.readPhoto(); if (old) await V.writePhoto(await V.seal(k, (await V.openWith(ref.current.k, old)).data)); await V.wipeBio(); setBio(null); setSession({ k, st }); setPinChange(false); say('رمز تغییر کرد. Face ID را دوباره فعال و پشتیبان تازه بگیرید.'); }}>
     <button type="button" className="link" onClick={() => setPinChange(false)}>انصراف</button></PinForm>;
 
   const { st, k } = session;
@@ -458,7 +459,7 @@ function App() {
   const props = { st, update };
   return <>
     <main>
-      {tab === 'home' && <>{C.alerts(st).map(a => <button key={a.id} role="alert" className={'banner' + (a.over ? ' over' : '')} onClick={() => { setTab(a.id === 'income' ? 'list' : 'budget'); scrollTo(0, 0); }}>{a.over ? '⛔' : '⚠️'} {a.text}</button>)}{!bio && <button className="card alert" onClick={() => setTab('more')}>🔓 برای ورود بدون رمز، Face ID را فعال کنید</button>}<CmpGo go={setTab} /><Home st={st} go={setTab} /></>}
+      {tab === 'home' && <><Photo k={k} say={say} />{C.alerts(st).map(a => <button key={a.id} role="alert" className={'banner' + (a.over ? ' over' : '')} onClick={() => { setTab(a.id === 'income' ? 'list' : 'budget'); scrollTo(0, 0); }}>{a.over ? '⛔' : '⚠️'} {a.text}</button>)}{!bio && <button className="card alert" onClick={() => setTab('more')}>🔓 برای ورود بدون رمز، Face ID را فعال کنید</button>}<CmpGo go={setTab} /><Home st={st} go={setTab} /></>}
       {tab === 'cmp' && <Compare st={st} back={() => setTab('home')} />}
       {tab === 'list' && <List st={st} edit={setForm} />}
       {tab === 'budget' && <Budgets {...props} />}
